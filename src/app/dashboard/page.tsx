@@ -1,95 +1,97 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { ChevronDown, Download } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
+import { STATS, EXECUTIONS } from "@/lib/dashboardData";
+import StatCard from "@/components/dashboard/StatCard";
+import ExecutionTrendChart from "@/components/dashboard/ExecutionTrendChart";
+import RevenueChart from "@/components/dashboard/RevenueChart";
+import RecentExecutions from "@/components/dashboard/RecentExecutions";
 
-export default function DashboardPage() {
-  const router = useRouter();
-  const [email, setEmail] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+function exportCsv() {
+  const header = [
+    "ID",
+    "Workflow",
+    "Status",
+    "Started At",
+    "Duration",
+    "Executions",
+    "Success Rate",
+  ];
+  const lines = EXECUTIONS.map((e) =>
+    [
+      e.id,
+      `"${e.workflow}"`,
+      e.status,
+      `"${e.startedAt}"`,
+      e.duration,
+      e.executions,
+      e.successRate ?? "",
+    ].join(",")
+  );
+  const csv = [header.join(","), ...lines].join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "velocity-executions.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function DashboardOverview() {
+  const [name, setName] = useState("there");
 
   useEffect(() => {
     const supabase = getSupabase();
-    if (!supabase) {
-      router.replace("/login");
-      return;
-    }
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (event === "INITIAL_SESSION" && !session)) {
-        router.replace("/login");
-        return;
-      }
-      if (session) {
-        setEmail(session.user.email ?? null);
-        setLoading(false);
-      }
+    supabase?.auth.getSession().then(({ data }) => {
+      const email = data.session?.user.email;
+      if (email) setName(email.split("@")[0]);
     });
-
-    return () => sub.subscription.unsubscribe();
-  }, [router]);
-
-  async function handleSignOut() {
-    const supabase = getSupabase();
-    await supabase?.auth.signOut();
-    router.replace("/login");
-  }
-
-  if (loading) {
-    return (
-      <div className="grid min-h-screen place-items-center bg-background">
-        <span className="text-sm text-muted-foreground font-body">Loading…</span>
-      </div>
-    );
-  }
+  }, []);
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="flex items-center justify-between border-b border-border px-6 py-5 md:px-10">
-        <span className="inline-flex items-center text-lg font-extrabold uppercase tracking-[0.02em] text-foreground select-none font-tech">
-          <span className="relative mr-[0.02em] inline-flex">
-            V
-            <span
-              aria-hidden="true"
-              className="absolute top-[0.16em] left-1/2 h-0 w-0 -translate-x-1/2 border-x-[0.12em] border-t-[0.22em] border-x-transparent border-t-accent"
-            />
-          </span>
-          elocity
-        </span>
-        <button
-          onClick={handleSignOut}
-          className="rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body"
-        >
-          Sign out
-        </button>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-16 md:px-10">
-        <h1 className="font-tech text-3xl md:text-4xl font-normal tracking-tight text-foreground">
-          Welcome back
+    <div className="px-6 py-6 md:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground font-body">
+          Welcome back, <span className="capitalize">{name}</span>
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground font-body">
-          Signed in as {email}
-        </p>
-
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {["Your workflows", "Connected tools", "Recent runs"].map((title) => (
-            <div
-              key={title}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="text-base font-semibold text-foreground font-body">
-                {title}
-              </h2>
-              <p className="mt-2 text-sm text-muted-foreground font-body">
-                Nothing here yet — start building your first automation.
-              </p>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body">
+            6 May – 4 Jun 2025
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </button>
+          <button className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body">
+            Last 30 days
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </button>
+          <button
+            onClick={exportCsv}
+            className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body"
+          >
+            <Download className="h-4 w-4" />
+            Export CSV
+          </button>
         </div>
-      </main>
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {STATS.map((s) => (
+          <StatCard key={s.label} {...s} />
+        ))}
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2">
+          <ExecutionTrendChart />
+        </div>
+        <RevenueChart />
+      </div>
+
+      <div className="mt-4">
+        <RecentExecutions />
+      </div>
     </div>
   );
 }
