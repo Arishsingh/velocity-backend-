@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowUp,
   Loader2,
-  Paperclip,
   Settings2,
-  BarChart3,
   Mail,
   Table,
   Webhook,
@@ -15,11 +14,46 @@ import {
   GitBranch,
   ArrowRight,
   Copy,
+  Check,
   Download,
+  ArrowUpRight,
+  Plus,
+  Trash2,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { getSupabase } from "@/lib/supabase";
+
 type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
+
+type ConversationMeta = { id: string; title: string; updated_at: string };
+
+// Remembers the last-open conversation so it survives a reload / hot reload.
+const ACTIVE_KEY = "velocity_active_conversation";
+
+function rememberActive(id: string | null) {
+  try {
+    if (id) localStorage.setItem(ACTIVE_KEY, id);
+    else localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// Attaches the Supabase access token so the API routes can identify the user.
+async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const supabase = getSupabase();
+  const token = supabase
+    ? (await supabase.auth.getSession()).data.session?.access_token
+    : undefined;
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init?.body) headers.set("Content-Type", "application/json");
+  return fetch(path, { ...init, headers });
+}
 
 type Segment =
   | { type: "text"; text: string }
@@ -52,9 +86,19 @@ function CodeBlock({
   code: string;
   asFile?: boolean;
 }) {
+  const router = useRouter();
   const isJson = lang === "json" || /^\s*[[{]/.test(code);
   function copy() {
     navigator.clipboard.writeText(code);
+  }
+  // Hand this workflow to the executions canvas (it loads from this key on mount).
+  function openInEditor() {
+    try {
+      localStorage.setItem("velocity_last_workflow", code);
+    } catch {
+      // ignore storage errors
+    }
+    router.push("/dashboard/executions");
   }
   function download() {
     const url = URL.createObjectURL(
@@ -66,23 +110,30 @@ function CodeBlock({
     a.click();
     URL.revokeObjectURL(url);
   }
-  if (isJson && asFile) {
+  // Any n8n workflow JSON renders as a downloadable file card — whether it came
+  // from a live reply or was reloaded from a saved conversation.
+  if (isJson) {
+    void asFile;
     return (
       <div className="my-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
-        <span className="flex items-center gap-2.5">
+        <button
+          onClick={openInEditor}
+          title="Open in the workflow editor"
+          className="group flex flex-1 items-center gap-2.5 text-left"
+        >
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-muted">
             <FileText className="h-4 w-4 text-foreground" />
           </span>
           <span className="flex flex-col">
-            <span className="text-sm font-medium text-foreground font-body">
+            <span className="text-sm font-medium text-foreground transition-colors group-hover:text-primary font-body">
               workflow.json
             </span>
             <span className="text-xs text-muted-foreground font-body">
-              n8n workflow · import into n8n
+              n8n workflow · click to open in editor
             </span>
           </span>
-        </span>
-        <span className="flex items-center gap-1.5">
+        </button>
+        <span className="flex shrink-0 items-center gap-1.5">
           <button
             onClick={copy}
             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -92,10 +143,17 @@ function CodeBlock({
           </button>
           <button
             onClick={download}
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            title="Download workflow.json"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+          <button
+            onClick={openInEditor}
             className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
           >
-            <Download className="h-3.5 w-3.5" />
-            Download
+            <ArrowUpRight className="h-3.5 w-3.5" />
+            Open
           </button>
         </span>
       </div>
@@ -123,20 +181,148 @@ function CodeBlock({
   );
 }
 
+// Inline markdown: **bold** and `code`.
 function RichText({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[\s\S]+?\*\*)/g);
+  const parts = text.split(/(\*\*[\s\S]+?\*\*|`[^`]+`)/g);
   return (
     <>
-      {parts.map((p, i) =>
-        p.startsWith("**") && p.endsWith("**") ? (
-          <strong key={i} className="font-semibold text-foreground">
-            {p.slice(2, -2)}
-          </strong>
-        ) : (
-          <span key={i}>{p}</span>
-        )
-      )}
+      {parts.map((p, i) => {
+        if (p.startsWith("**") && p.endsWith("**")) {
+          return (
+            <strong key={i} className="font-semibold text-foreground">
+              {p.slice(2, -2)}
+            </strong>
+          );
+        }
+        if (p.length > 1 && p.startsWith("`") && p.endsWith("`")) {
+          return (
+            <code
+              key={i}
+              className="rounded bg-muted px-1 py-0.5 text-[0.85em] text-foreground font-mono"
+            >
+              {p.slice(1, -1)}
+            </code>
+          );
+        }
+        return <span key={i}>{p}</span>;
+      })}
     </>
+  );
+}
+
+// Block-level markdown for assistant prose: headings, bullet / numbered lists,
+// and paragraphs. (Code fences are handled separately by splitContent.)
+function Markdown({ text }: { text: string }) {
+  const lines = text.replace(/\n{3,}/g, "\n\n").split("\n");
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+
+  const isBullet = (l: string) => /^\s*[-*]\s+/.test(l);
+  const isOrdered = (l: string) => /^\s*\d+\.\s+/.test(l);
+  const isHeading = (l: string) => /^\s*#{1,6}\s+/.test(l);
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    const heading = /^\s*(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      const small = heading[1].length >= 3;
+      blocks.push(
+        <p
+          key={key++}
+          className={`mt-3 mb-1 font-semibold text-foreground font-body ${
+            small ? "text-sm" : "text-base"
+          }`}
+        >
+          <RichText text={heading[2]} />
+        </p>,
+      );
+      i++;
+      continue;
+    }
+
+    if (isBullet(line)) {
+      const items: string[] = [];
+      while (i < lines.length && isBullet(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="my-1.5 list-disc space-y-1 pl-5">
+          {items.map((it, idx) => (
+            <li key={idx} className="text-sm leading-relaxed">
+              <RichText text={it} />
+            </li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+
+    if (isOrdered(line)) {
+      const items: string[] = [];
+      while (i < lines.length && isOrdered(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="my-1.5 list-decimal space-y-1 pl-5">
+          {items.map((it, idx) => (
+            <li key={idx} className="text-sm leading-relaxed">
+              <RichText text={it} />
+            </li>
+          ))}
+        </ol>,
+      );
+      continue;
+    }
+
+    const para: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !isHeading(lines[i]) &&
+      !isBullet(lines[i]) &&
+      !isOrdered(lines[i])
+    ) {
+      para.push(lines[i]);
+      i++;
+    }
+    blocks.push(
+      <p key={key++} className="my-1.5 text-sm leading-relaxed">
+        <RichText text={para.join(" ")} />
+      </p>,
+    );
+  }
+
+  return <>{blocks}</>;
+}
+
+function CopyButton({ text, className }: { text: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  function copy() {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+  return (
+    <button
+      onClick={copy}
+      title="Copy prompt"
+      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground font-body ${className ?? ""}`}
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
@@ -153,9 +339,7 @@ function MessageContent({
         seg.type === "code" ? (
           <CodeBlock key={i} lang={seg.lang} code={seg.code} asFile={fileMode} />
         ) : (
-          <span key={i} className="whitespace-pre-wrap">
-            <RichText text={seg.text} />
-          </span>
+          <Markdown key={i} text={seg.text} />
         )
       )}
     </>
@@ -191,71 +375,177 @@ const CHIPS: { icon: LucideIcon; label: string; prompt: string }[] = [
 ];
 
 export default function WorkflowsChat() {
+  const [conversations, setConversations] = useState<ConversationMeta[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  function resetComposerHeight() {
+    if (taRef.current) taRef.current.style.height = "auto";
+  }
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loading]);
 
+  // Load the conversation list on mount, then re-open the last-active chat so
+  // it survives a reload / hot reload.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await authFetch("/api/conversations");
+        const json = await res.json();
+        if (!res.ok) return;
+        const list: ConversationMeta[] = json.conversations ?? [];
+        setConversations(list);
+
+        // Re-open the remembered chat, or fall back to the most recent one
+        // (the list is ordered newest-first), so a chat is always restored.
+        const saved =
+          typeof window !== "undefined" ? localStorage.getItem(ACTIVE_KEY) : null;
+        const target =
+          saved && list.some((c) => c.id === saved) ? saved : list[0]?.id ?? null;
+
+        if (target) {
+          setLoadingHistory(true);
+          const r = await authFetch(`/api/conversations/${target}`);
+          const j = await r.json();
+          if (r.ok) {
+            setMessages(
+              (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
+                role: m.role,
+                content: m.content,
+              })),
+            );
+            setActiveId(target);
+            rememberActive(target);
+          } else {
+            rememberActive(null);
+          }
+          setLoadingHistory(false);
+        }
+      } catch {
+        // sidebar stays empty; chat still works
+      }
+    })();
+  }, []);
+
+  // Move a conversation to the top of the list after a new message.
+  function bumpConversation(id: string) {
+    setConversations((list) => {
+      const found = list.find((c) => c.id === id);
+      if (!found) return list;
+      const rest = list.filter((c) => c.id !== id);
+      return [{ ...found, updated_at: new Date().toISOString() }, ...rest];
+    });
+  }
+
+  function newChat() {
+    setActiveId(null);
+    rememberActive(null);
+    setMessages([]);
+    setError("");
+    setInput("");
+  }
+
+  async function selectConversation(id: string) {
+    if (id === activeId || loading) return;
+    setActiveId(id);
+    rememberActive(id);
+    setError("");
+    setLoadingHistory(true);
+    try {
+      const res = await authFetch(`/api/conversations/${id}`);
+      const json = await res.json();
+      if (res.ok) {
+        setMessages(
+          (json.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
+            role: m.role,
+            content: m.content,
+          })),
+        );
+      } else {
+        setError(json.error ?? "Could not load this chat.");
+        setMessages([]);
+      }
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+
+  async function deleteConversation(id: string, e: React.MouseEvent) {
+    e.stopPropagation();
+    try {
+      await authFetch(`/api/conversations/${id}`, { method: "DELETE" });
+    } catch {
+      // optimistic removal below regardless
+    }
+    setConversations((list) => list.filter((c) => c.id !== id));
+    if (id === activeId) newChat();
+  }
+
   async function send(text: string) {
     const content = text.trim();
     if (!content || loading) return;
 
-    const next = [...messages, { role: "user" as const, content }];
-    setMessages(next);
+    // Create a conversation on the first message of a new chat.
+    let convId = activeId;
+    if (!convId) {
+      try {
+        const res = await authFetch("/api/conversations", {
+          method: "POST",
+          body: JSON.stringify({ title: content.slice(0, 60) }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          setError(json.error ?? "Could not start a chat.");
+          return;
+        }
+        convId = json.conversation.id as string;
+        setActiveId(convId);
+        rememberActive(convId);
+        setConversations((list) => [json.conversation, ...list]);
+      } catch {
+        setError("Network error. Try again.");
+        return;
+      }
+    }
+
+    setMessages((m) => [...m, { role: "user", content }]);
     setInput("");
+    resetComposerHeight();
     setError("");
     setLoading(true);
 
     try {
-      const res = await fetch("/api/chat", {
+      const res = await authFetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next }),
+        body: JSON.stringify({ conversationId: convId, content }),
       });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error ?? "Something went wrong.");
       } else {
+        bumpConversation(convId);
         const reply: string = json.reply ?? "";
-        const segs = splitContent(reply);
-        const firstCode = segs.findIndex((s) => s.type === "code");
-
-        if (firstCode !== -1) {
-          const fileSeg = segs[firstCode];
-          const fileMsg =
-            fileSeg.type === "code"
-              ? "```" + fileSeg.lang + "\n" + fileSeg.code + "\n```"
-              : "";
-
-          if (fileSeg.type === "code") {
-            try {
-              localStorage.setItem("velocity_last_workflow", fileSeg.code);
-            } catch {
-              // ignore storage errors
-            }
+        // Persist the first workflow JSON so other pages can pick it up.
+        const firstCode = splitContent(reply).find((s) => s.type === "code");
+        if (firstCode && firstCode.type === "code") {
+          try {
+            localStorage.setItem("velocity_last_workflow", firstCode.code);
+          } catch {
+            // ignore storage errors
           }
-
-          const restMsg = segs
-            .filter((_, idx) => idx !== firstCode)
-            .map((s) =>
-              s.type === "code" ? "```" + s.lang + "\n" + s.code + "\n```" : s.text
-            )
-            .join("")
-            .trim();
-
-          setMessages((m) => [
-            ...m,
-            { role: "assistant", content: fileMsg, kind: "file" },
-            ...(restMsg ? [{ role: "assistant" as const, content: restMsg }] : []),
-          ]);
-        } else {
-          setMessages((m) => [...m, { role: "assistant", content: reply }]);
         }
+        setMessages((m) => [...m, { role: "assistant", content: reply }]);
       }
     } catch {
       setError("Network error. Try again.");
@@ -265,58 +555,63 @@ export default function WorkflowsChat() {
   }
 
   const Composer = (
-    <div className="rounded-2xl border border-border bg-card p-3 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
+    <div className="flex items-end gap-1 rounded-3xl border border-border bg-card px-2 py-1.5 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
+      <button
+        type="button"
+        title="Attach"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Plus className="h-5 w-5" />
+      </button>
       <textarea
+        ref={taRef}
         value={input}
-        onChange={(e) => setInput(e.target.value)}
+        onChange={(e) => {
+          setInput(e.target.value);
+          e.target.style.height = "auto";
+          e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             send(input);
           }
         }}
-        rows={messages.length > 0 ? 2 : 5}
+        rows={1}
         placeholder="Describe the automation you want to build..."
-        className="w-full resize-none bg-transparent px-1 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground font-body"
+        className="max-h-40 flex-1 resize-none self-center bg-transparent px-1 py-2 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground font-body"
       />
-      <div className="mt-1 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground font-body">
-          <BarChart3 className="h-3.5 w-3.5" />
-          velocity-1.0
-        </span>
-        <div className="flex items-center gap-1">
-          <button className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-            <Settings2 className="h-4 w-4" />
-          </button>
-          <button className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-            <Paperclip className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => send(input)}
-            disabled={loading || !input.trim()}
-            className="grid h-8 w-8 place-items-center rounded-lg bg-foreground text-background transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowUp className="h-4 w-4" />
-            )}
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        title="Settings"
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <Settings2 className="h-[18px] w-[18px]" />
+      </button>
+      <button
+        onClick={() => send(input)}
+        disabled={loading || !input.trim()}
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90 disabled:opacity-40"
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <ArrowUp className="h-4 w-4" />
+        )}
+      </button>
     </div>
   );
 
-  // Chat view (after the first message)
-  if (messages.length > 0) {
-    return (
+  const chatView = (
       <div className="flex h-full flex-col">
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-6 md:px-8">
           <div className="mx-auto flex max-w-3xl flex-col gap-5">
             {messages.map((m, i) => (
               <div
                 key={i}
-                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+                className={`group flex flex-col gap-1 ${
+                  m.role === "user" ? "items-end" : "items-start"
+                }`}
               >
                 <div
                   className={`rounded-2xl px-4 py-3 text-sm leading-relaxed font-body ${
@@ -334,6 +629,12 @@ export default function WorkflowsChat() {
                     />
                   )}
                 </div>
+                {m.role === "user" && (
+                  <CopyButton
+                    text={m.content}
+                    className="opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                )}
               </div>
             ))}
             {loading && (
@@ -349,15 +650,13 @@ export default function WorkflowsChat() {
             )}
           </div>
         </div>
-        <div className="border-t border-border px-6 py-4 md:px-8">
+        <div className="px-6 py-4 md:px-8">
           <div className="mx-auto max-w-3xl">{Composer}</div>
         </div>
       </div>
-    );
-  }
+  );
 
-  // Welcome / hero view (v0 style)
-  return (
+  const welcomeView = (
     <div className="flex h-full items-center justify-center overflow-y-auto px-6 py-10">
       <div className="mx-auto w-full max-w-2xl">
         <div className="flex justify-center">
@@ -398,6 +697,97 @@ export default function WorkflowsChat() {
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+
+  const convSidebar = sidebarOpen ? (
+    <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-card/40 md:flex">
+      <div className="flex items-center justify-between gap-1 px-3 py-3">
+        <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+          Chats
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={newChat}
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted font-body"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New
+          </button>
+          <button
+            onClick={() => setSidebarOpen(false)}
+            title="Collapse chats"
+            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto px-2 pb-3">
+        {conversations.length === 0 ? (
+          <p className="px-2 py-6 text-center text-xs text-muted-foreground font-body">
+            No chats yet.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-0.5">
+            {conversations.map((c) => (
+              <li key={c.id}>
+                <button
+                  onClick={() => selectConversation(c.id)}
+                  className={`group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors font-body ${
+                    c.id === activeId
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  <span className="flex-1 truncate">{c.title}</span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => deleteConversation(c.id, e)}
+                    className="opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"
+                    title="Delete chat"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </aside>
+  ) : null;
+
+  const mainView = loadingHistory ? (
+    <div className="grid h-full place-items-center">
+      <span className="inline-flex items-center gap-2 text-sm text-muted-foreground font-body">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Loading…
+      </span>
+    </div>
+  ) : messages.length > 0 ? (
+    chatView
+  ) : (
+    welcomeView
+  );
+
+  return (
+    <div className="flex h-full">
+      {convSidebar}
+      <div className="relative flex h-full min-w-0 flex-1 flex-col">
+        {!sidebarOpen && (
+          <button
+            onClick={() => setSidebarOpen(true)}
+            title="Show chats"
+            className="absolute left-3 top-3 z-10 hidden h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:grid"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        )}
+        {mainView}
       </div>
     </div>
   );
