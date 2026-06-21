@@ -160,6 +160,40 @@
   }
 }
 
+/* Force the light (white) theme regardless of the global .dark class.
+   Used by the marketing landing page so it always renders white. */
+.force-light,
+.force-light.dark {
+  color-scheme: light;
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(210 14% 17%);
+
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(210 14% 17%);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(210 14% 17%);
+
+  --primary: hsl(210 14% 17%);
+  --primary-foreground: hsl(0 0% 100%);
+
+  --secondary: hsl(0 0% 96%);
+  --secondary-foreground: hsl(0 0% 9%);
+
+  --muted: hsl(0 0% 96%);
+  --muted-foreground: hsl(184 5% 55%);
+
+  --accent: hsl(239 84% 67%);
+  --accent-foreground: hsl(0 0% 100%);
+
+  --destructive: hsl(0 72% 51%);
+
+  --border: hsl(0 0% 90%);
+  --input: hsl(0 0% 90%);
+  --ring: hsl(239 84% 67%);
+
+  --shadow-dashboard: 0 25px 80px -12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
 /* Theme-toggle circular reveal (View Transitions API). Disable the default
    cross-fade and draw the incoming theme on top so the clip-path circle from
    ThemeToggle reveals it cleanly. */

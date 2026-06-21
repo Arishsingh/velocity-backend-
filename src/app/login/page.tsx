@@ -29,7 +29,7 @@ function TypedWordmark({
           {typed[0]}
           <span
             aria-hidden="true"
-            className="absolute top-[0.16em] left-1/2 h-0 w-0 -translate-x-1/2 border-x-[0.14em] border-t-[0.24em] border-x-transparent border-t-white"
+            className="absolute top-[0.16em] left-1/2 h-0 w-0 -translate-x-1/2 border-x-[0.14em] border-t-[0.24em] border-x-transparent border-t-accent"
           />
         </span>
       )}
@@ -109,7 +109,7 @@ export default function LoginPage() {
   }, []);
 
   return (
-    <div className="relative min-h-screen bg-background">
+    <div className="force-light relative min-h-screen bg-background">
       <AnimatePresence>
         {showSplash && (
           <motion.div

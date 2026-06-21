@@ -34,7 +34,7 @@ export default function Hero() {
             V
             <span
               aria-hidden="true"
-              className="absolute top-[0.16em] left-1/2 h-0 w-0 -translate-x-1/2 border-x-[0.14em] border-t-[0.24em] border-x-transparent border-t-white"
+              className="absolute top-[0.16em] left-1/2 h-0 w-0 -translate-x-1/2 border-x-[0.14em] border-t-[0.24em] border-x-transparent border-t-accent"
             />
           </span>
           elocity
