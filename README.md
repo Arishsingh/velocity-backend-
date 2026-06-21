@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/dashboard.png" alt="Velocity dashboard preview" width="100%" />
+<img src="public/main.png" alt="Velocity" width="100%" />
 
 <br />
 <br />
