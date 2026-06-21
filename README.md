@@ -1,37 +1,150 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+<img src="public/dashboard.png" alt="Velocity dashboard preview" width="100%" />
 
-First, run the development server:
+<br />
+<br />
+
+# Velocity
+
+### Builds Automations at the Speed of Thought
+
+Describe your automation in plain English and Velocity generates complete n8n
+workflows, connects services automatically, and helps you resolve errors before
+they slow you down.
+
+<br />
+
+![n8n](https://img.shields.io/badge/n8n-EA4B71?style=flat&logo=n8n&logoColor=white)
+![Claude](https://img.shields.io/badge/Claude-D97757?style=flat&logo=anthropic&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js%2016-000000?style=flat&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React%2019-20232A?style=flat&logo=react&logoColor=61DAFB)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20v4-06B6D4?style=flat&logo=tailwindcss&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?style=flat&logo=supabase&logoColor=white)
+
+</div>
+
+---
+
+## ✨ Introduction
+
+**Velocity** is an AI copilot for workflow automation. Instead of dragging nodes
+around for hours, you simply describe what you want in plain English — and
+Velocity builds, connects, and deploys complete automation workflows for you.
+
+It's designed for modern teams who want to automate their busywork without
+writing code: connect the tools you already use, let intelligent agents handle
+the repetitive work, and focus on what actually moves the business forward.
+
+## 🚀 What it does
+
+- **Plain-English to workflow** — describe an automation and get a complete,
+  production-ready n8n workflow.
+- **Auto-connect your tools** — integrations are wired up automatically across
+  databases, APIs, chat, email, and spreadsheets.
+- **Self-healing runs** — Velocity monitors your workflows and helps you catch
+  and resolve errors before they ship.
+- **Built for teams** — reliable, repeatable automations that keep running while
+  your team focuses on higher-value work.
+
+## ⚙️ How it works
+
+1. **Describe** — tell Velocity what you want to automate in plain language.
+2. **Generate** — it produces a complete workflow and connects the required
+   services automatically.
+3. **Deploy** — run it without the usual setup complexity, with monitoring and
+   error resolution built in.
+
+## 🧩 Tech Stack
+
+| Layer     | Tech                                                        |
+| --------- | ---------------------------------------------------------- |
+| Framework | [Next.js 16](https://nextjs.org) (App Router, Turbopack)    |
+| UI        | React 19, [Base UI](https://base-ui.com), `motion`         |
+| Styling   | Tailwind CSS v4 (CSS-first config), `cva`, `tailwind-merge` |
+| Fonts     | Instrument Serif, Sora, Inter, JetBrains Mono              |
+| Auth      | [Supabase](https://supabase.com) (email + password)        |
+| Icons     | lucide-react                                                |
+
+## 🏗️ Project Structure
+
+```
+src/
+├── app/
+│   ├── page.tsx            # Landing page (composes the sections below)
+│   ├── login/page.tsx      # Login / sign-up with intro splash animation
+│   ├── dashboard/page.tsx  # Protected dashboard (session-gated)
+│   └── api/signup/route.ts # Server route: creates confirmed users
+├── components/
+│   ├── Navbar.tsx
+│   ├── Hero.tsx
+│   ├── Features.tsx        # "Why teams choose Velocity" bento grid
+│   ├── FAQ.tsx             # Accordion of common questions
+│   ├── IntroDesktop.tsx    # "Introducing Velocity" CTA
+│   ├── Footer.tsx
+│   └── DashboardPreview.tsx
+└── lib/
+    ├── supabase.ts         # Browser client (publishable key)
+    ├── supabaseAdmin.ts    # Server-only admin client (secret key)
+    └── utils.ts            # cn() helper
+```
+
+## 🔧 Getting Started
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure environment
+
+Copy the example file and fill in your Supabase project values:
+
+```bash
+cp .env.local.example .env.local
+```
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-publishable-key
+SUPABASE_SERVICE_ROLE_KEY=your-secret-key   # server-only, never exposed to the browser
+```
+
+> Find these in your Supabase dashboard → **Project Settings → API Keys**.
+
+### 3. Run the dev server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 🔐 Authentication
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Velocity uses Supabase for auth with an **email + password** flow:
 
-## Learn More
+- New users are created **already confirmed** via the server route
+  (`/api/signup`) using the secret key — so signup goes straight to the
+  dashboard with no confirmation email.
+- The `/dashboard` route is session-protected and redirects to `/login` when
+  signed out.
+- Manage users in **Supabase → Authentication → Users**.
 
-To learn more about Next.js, take a look at the following resources:
+## 📜 Scripts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run dev      # Start the dev server
+npm run build    # Production build
+npm run start    # Serve the production build
+npm run lint     # Lint with ESLint
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+<div align="center">
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Built with ⚡ by the Velocity team.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-# Velocity
+</div>
