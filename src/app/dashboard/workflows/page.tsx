@@ -414,21 +414,27 @@ export default function WorkflowsChat() {
 
         if (target) {
           setLoadingHistory(true);
-          const r = await authFetch(`/api/conversations/${target}`);
-          const j = await r.json();
-          if (r.ok) {
-            setMessages(
-              (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
-                role: m.role,
-                content: m.content,
-              })),
-            );
-            setActiveId(target);
-            rememberActive(target);
-          } else {
-            rememberActive(null);
+          try {
+            const r = await authFetch(`/api/conversations/${target}`);
+            const j = await r.json();
+            if (r.ok) {
+              setMessages(
+                (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
+                  role: m.role,
+                  content: m.content,
+                })),
+              );
+              setActiveId(target);
+              rememberActive(target);
+            } else {
+              rememberActive(null);
+            }
+          } finally {
+            // Always clear the spinner, even if the restore request throws
+            // (e.g. a stale session token) — otherwise the chat is stuck on
+            // "Loading…" and never opens.
+            setLoadingHistory(false);
           }
-          setLoadingHistory(false);
         }
       } catch {
         // sidebar stays empty; chat still works
