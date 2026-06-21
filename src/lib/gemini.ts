@@ -1,33 +1,7 @@
 export const GEMINI_MODEL = "gemini-3-flash-preview";
 
-// Google AI Studio limits for Gemma 4 31B
-const RPM_LIMIT = 5; // requests per minute
-const RPD_LIMIT = 20; // requests per day
-
-let minuteHits: number[] = [];
-let dayCount = 0;
-let dayStart = Date.now();
-
-function checkRateLimit() {
-  const now = Date.now();
-  minuteHits = minuteHits.filter((t) => now - t < 60_000);
-  if (now - dayStart > 86_400_000) {
-    dayStart = now;
-    dayCount = 0;
-  }
-  if (minuteHits.length >= RPM_LIMIT) {
-    throw new Error(
-      `Rate limit reached (${RPM_LIMIT} requests/min). Please wait a few seconds and try again.`,
-    );
-  }
-  if (dayCount >= RPD_LIMIT) {
-    throw new Error(
-      `Daily limit reached (${RPD_LIMIT} requests/day). Try again tomorrow.`,
-    );
-  }
-  minuteHits.push(now);
-  dayCount += 1;
-}
+// Rate limiting lives in src/lib/rateLimit.ts (Redis-backed, applied per route
+// with a user/IP scope) so it works across instances and restarts.
 
 export function hasGemini(): boolean {
   return Boolean(process.env.GEMINI_API_KEY);
@@ -52,8 +26,6 @@ async function generate(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set.");
 
-  checkRateLimit();
-
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
     {
@@ -73,7 +45,7 @@ async function generate(
     const detail = await res.text();
     if (res.status === 429) {
       throw new Error(
-        `The model is rate limited right now (${RPM_LIMIT}/min · ${RPD_LIMIT}/day). Please wait and retry.`,
+        "The model is rate limited right now. Please wait a moment and retry.",
       );
     }
     throw new Error(`Gemini error ${res.status}: ${detail}`);
@@ -84,8 +56,8 @@ async function generate(
   return parts.map((p: GeminiPart) => p.text ?? "").join("");
 }
 
-// Gemma on the Gemini API does not support a separate system role —
-// fold the system prompt into the first user turn.
+// Fold the system prompt into the first user turn (this wrapper sends the
+// system role inline rather than as a separate field).
 export async function geminiChat(
   messages: ChatMessage[],
   maxTokens = 2000,

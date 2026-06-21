@@ -1,86 +1,45 @@
 import { NextResponse } from "next/server";
 
 import { geminiChat, hasGemini, type ChatMessage } from "@/lib/gemini";
+import { getAuth } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { CHAT_SYSTEM } from "@/lib/n8nPrompt";
+import {
+  getCachedTurns,
+  primeCache,
+  appendTurns,
+  turnsToChatMessages,
+  MAX_TURNS,
+  type Turn,
+} from "@/lib/chatCache";
 
 export const maxDuration = 60;
 
-const SYSTEM: ChatMessage = {
-  role: "system",
-  content: `You are Velocity, an AI copilot for workflow automation built on n8n.
-
-When the user asks you to build, make, or create an automation, workflow, or bot,
-reply in EXACTLY this structure and order:
-
-1. The complete, importable n8n workflow FIRST, as a SINGLE fenced code block
-   tagged json (\`\`\`json ... \`\`\`). Put nothing before this block except an
-   optional one-line intro. It MUST be a valid n8n export of this exact shape:
-   {
-     "name": "Workflow name",
-     "nodes": [
-       {
-         "id": "unique-id-1",
-         "name": "Node Name",
-         "type": "n8n-nodes-base.<node>  OR  @n8n/n8n-nodes-langchain.<node>",
-         "typeVersion": 1,
-         "position": [x, y],
-         "parameters": {},
-         "credentials": { "<credType>": { "id": "REPLACE_ME", "name": "<service> account" } }
-       }
-     ],
-     "connections": {
-       "Source Node Name": { "main": [[{ "node": "Target Node Name", "type": "main", "index": 0 }]] }
-     },
-     "active": false,
-     "settings": { "executionOrder": "v1" }
-   }
-   Rules for the workflow:
-   - Always begin with a trigger node (n8n-nodes-base.webhook / manualTrigger / a *Trigger node).
-   - Lay nodes out left-to-right: first at [240, 300], then add ~260 to x per step;
-     offset branches by ±160 on y so the graph is readable.
-   - "connections" keys are the SOURCE node's NAME (not id).
-   - For AI/agent workflows use @n8n/n8n-nodes-langchain nodes (agent, lmChatOpenAi,
-     memoryBufferWindow, vectorStore*, embeddings*, documentDefaultDataLoader,
-     textSplitterRecursiveCharacterTextSplitter) and connect sub-nodes with the
-     correct connection types (ai_languageModel, ai_memory, ai_tool, ai_embedding,
-     ai_document, ai_textSplitter) instead of "main".
-   - Add a "credentials" placeholder on every node that needs auth.
-   - Output strictly valid JSON (double quotes, no comments, no trailing commas).
-   - Make it COMPLETE and production-shaped, not a stub. Specifically:
-     • Use the most SPECIFIC real n8n node for each service — e.g.
-       n8n-nodes-base.gmail, .slack, .googleSheets, .telegram, .notion,
-       .airtable, .twilio, .openAi, .set, .if, .switch, .code, .merge,
-       .splitInBatches, .scheduleTrigger, .webhook, .respondToWebhook. Only use
-       n8n-nodes-base.httpRequest when no dedicated node exists for that service.
-     • Keep each node's "parameters" as an EMPTY object {} unless you are 100%
-       certain a property name exists for that exact node type and typeVersion.
-       n8n rejects invented parameter properties/options on import ("Could not
-       find property option"), so always prefer {} over guessing. Nodes importing
-       unconfigured is fine — the user fills the fields inside n8n.
-     • Add the control/logic nodes the task actually needs (If/Switch for
-       branching, Set/Edit Fields to shape data, Code for transforms,
-       SplitInBatches for loops, Merge to join branches).
-     • Every node must be a genuine n8n node — never a generic or placeholder node.
-     • ALSO add 2-3 "n8n-nodes-base.stickyNote" nodes (typeVersion 1) documenting
-       the workflow like official n8n templates — a "Try it out / setup" note plus
-       notes explaining the main sections. Each uses parameters
-       {"content":"## Heading\\nShort markdown instructions","width":320,"height":240,"color":<1-7>},
-       positioned near the nodes they describe. Sticky notes must NOT appear in "connections".
-2. **What it does** — 1-2 sentence plain-English explanation.
-3. **Connections to set up** — a bullet list of every credential/connection node
-   they must configure, and what each one needs (e.g. "WhatsApp Business Cloud API:
-   access token + phone number ID", "Google Sheets: OAuth login", "HTTP node: no
-   credential"). Be specific about tokens, keys, or accounts required.
-4. **How it works** — a short numbered list of the steps/nodes.
-
-For general questions, follow-ups, or troubleshooting, answer conversationally and
-concisely — do not force the structure or emit JSON unless a workflow is requested.`,
-};
+const SYSTEM: ChatMessage = { role: "system", content: CHAT_SYSTEM };
 
 export async function POST(req: Request) {
-  const { messages } = await req.json();
+  const auth = await getAuth(req);
+  if (!auth) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
 
-  if (!Array.isArray(messages)) {
-    return NextResponse.json({ error: "messages must be an array." }, { status: 400 });
+  let body: { conversationId?: unknown; content?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const conversationId =
+    typeof body.conversationId === "string" ? body.conversationId : "";
+  const content =
+    typeof body.content === "string" ? body.content.trim() : "";
+
+  if (!conversationId) {
+    return NextResponse.json({ error: "conversationId is required." }, { status: 400 });
+  }
+  if (!content) {
+    return NextResponse.json({ error: "content is required." }, { status: 400 });
   }
 
   if (!hasGemini()) {
@@ -90,21 +49,82 @@ export async function POST(req: Request) {
     );
   }
 
-  const clean: ChatMessage[] = messages
-    .filter(
-      (m) =>
-        m &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string"
-    )
-    .slice(-20)
-    .map((m) => ({ role: m.role, content: m.content }));
+  const limit = await checkRateLimit(`user:${auth.userId}`);
+  if (!limit.ok) {
+    return NextResponse.json({ error: limit.message }, { status: 429 });
+  }
 
+  // Ownership check (RLS-scoped): unknown/foreign conversation → not found.
+  const { data: convo, error: convoError } = await auth.db
+    .from("conversations")
+    .select("id")
+    .eq("id", conversationId)
+    .maybeSingle();
+
+  if (convoError) {
+    console.error("[chat: ownership]", convoError);
+    return NextResponse.json({ error: "Could not load conversation." }, { status: 500 });
+  }
+  if (!convo) {
+    return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+  }
+
+  // Prior history: Redis cache, falling back to Postgres (and repriming).
+  // Fetch the most recent MAX_TURNS, then restore chronological order.
+  let history = await getCachedTurns(conversationId);
+  if (history === null) {
+    const { data: rows } = await auth.db
+      .from("messages")
+      .select("role, content")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: false })
+      .limit(MAX_TURNS);
+    history = ((rows ?? []) as Turn[]).reverse();
+    await primeCache(conversationId, history);
+  }
+
+  const userTurn: Turn = { role: "user", content };
+
+  let reply: string;
   try {
-    const reply = await geminiChat([SYSTEM, ...clean], 8000);
-    return NextResponse.json({ reply });
+    const chatMessages: ChatMessage[] = [
+      SYSTEM,
+      ...turnsToChatMessages(history),
+      { role: "user", content },
+    ];
+    reply = await geminiChat(chatMessages, 16000);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Chat failed.";
     return NextResponse.json({ error: msg }, { status: 500 });
   }
+
+  const assistantTurn: Turn = { role: "assistant", content: reply };
+
+  // Persist both turns (source of truth) before updating the cache.
+  const { error: insertError } = await auth.db.from("messages").insert([
+    { conversation_id: conversationId, role: "user", content: userTurn.content },
+    {
+      conversation_id: conversationId,
+      role: "assistant",
+      content: assistantTurn.content,
+    },
+  ]);
+
+  if (insertError) {
+    // The reply was generated; surface it but report the persistence failure.
+    console.error("[chat: insert]", insertError);
+    return NextResponse.json(
+      { error: "Could not save the conversation." },
+      { status: 500 }
+    );
+  }
+
+  await auth.db
+    .from("conversations")
+    .update({ updated_at: new Date().toISOString() })
+    .eq("id", conversationId);
+
+  await appendTurns(conversationId, [userTurn, assistantTurn]);
+
+  return NextResponse.json({ reply });
 }

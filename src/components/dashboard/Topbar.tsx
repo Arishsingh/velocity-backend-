@@ -2,6 +2,8 @@
 
 import { Search, Bell, HelpCircle, LogOut } from "lucide-react";
 
+import ThemeToggle from "@/components/ThemeToggle";
+
 export default function Topbar({
   email,
   onSignOut,
@@ -33,6 +35,7 @@ export default function Topbar({
           </kbd>
         </div>
 
+        <ThemeToggle />
         <button className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
           <Bell className="h-[18px] w-[18px]" />
         </button>

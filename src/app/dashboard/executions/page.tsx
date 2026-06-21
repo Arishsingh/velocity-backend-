@@ -241,10 +241,11 @@ export default function ExecutionsPage() {
     const nodes = positioned.map((n) => ({
       ...n,
       x: n.x - minX + 120,
-      y: n.y - minY + 160,
+      y: n.y - minY + 100,
     }));
     const width = Math.max(...nodes.map((n) => n.x + n.w)) + 220;
-    const height = Math.max(...nodes.map((n) => n.y + n.h)) + 220;
+    // Extra bottom room so nodes can scroll clear of the floating controls.
+    const height = Math.max(...nodes.map((n) => n.y + n.h)) + 320;
 
     const sources = new Set(Object.keys(wf.connections ?? {}));
     const terminals = new Set(
@@ -374,8 +375,9 @@ export default function ExecutionsPage() {
         </div>
       </header>
 
-      {/* Canvas */}
-      <div className="relative flex-1 overflow-auto bg-[radial-gradient(circle,theme(colors.border)_1px,transparent_1px)] [background-size:24px_24px]">
+      {/* Canvas — controls live OUTSIDE the scroll area so they stay pinned */}
+      <div className="relative flex-1 overflow-hidden">
+        <div className="absolute inset-0 overflow-auto bg-[radial-gradient(circle,theme(colors.border)_1px,transparent_1px)] [background-size:24px_24px]">
         {!wf ? (
           <div className="grid h-full place-items-center p-8">
             <div className="flex max-w-md flex-col items-center rounded-2xl border-2 border-dashed border-border px-10 py-14 text-center">
@@ -524,10 +526,16 @@ export default function ExecutionsPage() {
             })}
           </div>
         )}
+        </div>
+
+        {/* Scrim so canvas content fades beneath the floating controls */}
+        {wf && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-28 bg-gradient-to-t from-background via-background/85 to-transparent" />
+        )}
 
         {/* Zoom controls bottom-left */}
         {wf && (
-          <div className="absolute bottom-4 left-4 flex items-center gap-1">
+          <div className="absolute bottom-4 left-4 z-30 flex items-center gap-1">
             <button
               onClick={() => setZoom(1)}
               className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted"
@@ -557,7 +565,7 @@ export default function ExecutionsPage() {
           <button
             onClick={run}
             disabled={running}
-            className="absolute bottom-5 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-lg transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
+            className="absolute bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-lg transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
           >
             {running ? (
               <Loader2 className="h-4 w-4 animate-spin" />

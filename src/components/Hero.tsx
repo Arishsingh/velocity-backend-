@@ -46,7 +46,7 @@ export default function Hero() {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2, ease: EASE }}
-          className="mt-6 text-center text-balance text-sm md:text-base text-black max-w-[880px] leading-relaxed font-body"
+          className="mt-6 text-center text-balance text-sm md:text-base text-foreground max-w-[880px] leading-relaxed font-body"
         >
           Describe your automation in plain English and Velocity generates
           complete n8n workflows, connects services automatically, and helps you

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { geminiJson, hasGemini } from "@/lib/gemini";
+import { checkRateLimit, clientIp } from "@/lib/rateLimit";
 
 function extractJson(s: string): string {
   const fenced = s.replace(/```(?:json)?/gi, "").trim();
@@ -33,6 +34,11 @@ export async function POST(req: Request) {
       { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
       { status: 500 }
     );
+  }
+
+  const limit = await checkRateLimit(`ip:${clientIp(req)}`);
+  if (!limit.ok) {
+    return NextResponse.json({ error: limit.message }, { status: 429 });
   }
 
   try {

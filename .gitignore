@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# supabase (local CLI state — keep migrations, ignore temp cache)
+supabase/.temp/
+supabase/.branches/
