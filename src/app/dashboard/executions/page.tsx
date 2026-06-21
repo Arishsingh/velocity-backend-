@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
   Upload,
@@ -26,6 +26,10 @@ import {
   Globe,
   Table,
   Sparkles,
+  Move,
+  Copy,
+  Check,
+  Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -128,6 +132,11 @@ function orderNodes(wf: Workflow): string[] {
   return order;
 }
 
+const ZOOM_MIN = 0.4;
+const ZOOM_MAX = 1.6;
+const clampZoom = (z: number) =>
+  Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, +z.toFixed(3)));
+
 export default function ExecutionsPage() {
   const [wf, setWf] = useState<Workflow | null>(null);
   const [parseError, setParseError] = useState("");
@@ -150,7 +159,193 @@ export default function ExecutionsPage() {
 
   const offsetOf = (name: string) => offsets[name] ?? { dx: 0, dy: 0 };
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(zoom);
+  const pendingZoom = useRef<{
+    contentX: number;
+    contentY: number;
+    cx: number;
+    cy: number;
+  } | null>(null);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  // Zoom to `next`, keeping the content point under (cx, cy) — measured from the
+  // scroll viewport's top-left — fixed in place. The scroll position is corrected
+  // in the layout effect below, once the new scale has been applied to the DOM.
+  function zoomTo(next: number, cx: number, cy: number) {
+    const el = scrollRef.current;
+    if (el) {
+      const z = zoomRef.current;
+      pendingZoom.current = {
+        contentX: (el.scrollLeft + cx) / z,
+        contentY: (el.scrollTop + cy) / z,
+        cx,
+        cy,
+      };
+    }
+    setZoom(clampZoom(next));
+  }
+
+  // Zoom anchored on the viewport center — used by the +/−/reset buttons.
+  function zoomFromCenter(next: number) {
+    const el = scrollRef.current;
+    if (!el) {
+      setZoom(clampZoom(next));
+      return;
+    }
+    zoomTo(next, el.clientWidth / 2, el.clientHeight / 2);
+  }
+
+  // Ctrl/⌘ + wheel and trackpad pinch (which reports ctrlKey) zoom toward the
+  // pointer; a plain wheel keeps panning via native scroll. Attached natively so
+  // we can preventDefault the browser's page zoom — React's onWheel is passive.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    function onWheel(e: WheelEvent) {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = el!.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      const z = zoomRef.current;
+      const next = clampZoom(z * Math.exp(-e.deltaY * 0.0015));
+      if (next === z) return;
+      pendingZoom.current = {
+        contentX: (el!.scrollLeft + cx) / z,
+        contentY: (el!.scrollTop + cy) / z,
+        cx,
+        cy,
+      };
+      setZoom(next);
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // After a zoom change, shift the scroll position so the anchored content point
+  // stays under the cursor (runs before paint to avoid a visible jump).
+  useLayoutEffect(() => {
+    const p = pendingZoom.current;
+    const el = scrollRef.current;
+    if (!p || !el) return;
+    el.scrollLeft = p.contentX * zoom - p.cx;
+    el.scrollTop = p.contentY * zoom - p.cy;
+    pendingZoom.current = null;
+  }, [zoom]);
+
+  // Dragging the canvas either pans the view (left/right and up/down) or, in
+  // "move workflow" mode, relocates every node together so the whole workflow
+  // moves from one place to another. Node drags call stopPropagation so grabbing
+  // a single node never starts one of these — except in move mode, where
+  // startNodeDrag bows out so the drag moves the whole workflow instead.
+  const [moveMode, setMoveMode] = useState(false);
+  const [panning, setPanning] = useState(false);
+  const panRef = useRef<{
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+    pointerId: number;
+  } | null>(null);
+  const moveAllRef = useRef<{
+    startX: number;
+    startY: number;
+    base: Record<string, { dx: number; dy: number }>;
+    pointerId: number;
+  } | null>(null);
+
+  function startPan(e: React.PointerEvent) {
+    const el = scrollRef.current;
+    if (e.button !== 0 || !wf || !el) return;
+    el.setPointerCapture?.(e.pointerId);
+    setPanning(true);
+    if (moveMode) {
+      const base: Record<string, { dx: number; dy: number }> = {};
+      wf.nodes.forEach((n) => {
+        base[n.name] = offsetOf(n.name);
+      });
+      moveAllRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        base,
+        pointerId: e.pointerId,
+      };
+    } else {
+      panRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        scrollLeft: el.scrollLeft,
+        scrollTop: el.scrollTop,
+        pointerId: e.pointerId,
+      };
+    }
+  }
+
+  function onPan(e: React.PointerEvent) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const m = moveAllRef.current;
+    if (m) {
+      const dx = (e.clientX - m.startX) / zoom;
+      const dy = (e.clientY - m.startY) / zoom;
+      const next: Record<string, { dx: number; dy: number }> = {};
+      for (const name in m.base) {
+        next[name] = { dx: m.base[name].dx + dx, dy: m.base[name].dy + dy };
+      }
+      setOffsets(next);
+      return;
+    }
+    const p = panRef.current;
+    if (!p) return;
+    el.scrollLeft = p.scrollLeft - (e.clientX - p.startX);
+    el.scrollTop = p.scrollTop - (e.clientY - p.startY);
+  }
+
+  function endPan() {
+    const el = scrollRef.current;
+    const id = panRef.current?.pointerId ?? moveAllRef.current?.pointerId;
+    if (el && id != null) el.releasePointerCapture?.(id);
+    panRef.current = null;
+    moveAllRef.current = null;
+    setPanning(false);
+  }
+
+  // Copy the whole workflow JSON to the clipboard (paste straight into n8n).
+  const [copied, setCopied] = useState(false);
+  async function copyWorkflow() {
+    if (!wf) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(wf, null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard unavailable (e.g. insecure context) — silently ignore
+    }
+  }
+
+  // Clear the canvas back to the empty drop state and forget the stored
+  // workflow so it doesn't auto-restore on the next visit.
+  function clearWorkflow() {
+    setWf(null);
+    setStatus({});
+    setLogs([]);
+    setOffsets({});
+    setParseError("");
+    setMoveMode(false);
+    setZoom(1);
+    try {
+      localStorage.removeItem("velocity_last_workflow");
+    } catch {
+      // storage unavailable — nothing to clear
+    }
+  }
+
   function startNodeDrag(e: React.PointerEvent, name: string) {
+    if (moveMode) return; // let the drag bubble up and move the whole workflow
     e.preventDefault();
     e.stopPropagation();
     const off = offsetOf(name);
@@ -365,6 +560,28 @@ export default function ExecutionsPage() {
               <span className="block h-4 w-4 rounded-full bg-muted-foreground" />
             </span>
           </span>
+          {wf && (
+            <button
+              onClick={copyWorkflow}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-card font-body"
+            >
+              {copied ? (
+                <Check className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          {wf && (
+            <button
+              onClick={clearWorkflow}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-500 font-body"
+            >
+              <Trash2 className="h-4 w-4" />
+              Clear
+            </button>
+          )}
           <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-card font-body">
             <Share2 className="h-4 w-4" />
             Share
@@ -377,7 +594,22 @@ export default function ExecutionsPage() {
 
       {/* Canvas — controls live OUTSIDE the scroll area so they stay pinned */}
       <div className="relative flex-1 overflow-hidden">
-        <div className="absolute inset-0 overflow-auto bg-[radial-gradient(circle,theme(colors.border)_1px,transparent_1px)] [background-size:24px_24px]">
+        <div
+          ref={scrollRef}
+          onPointerDown={startPan}
+          onPointerMove={onPan}
+          onPointerUp={endPan}
+          onPointerLeave={endPan}
+          className={`absolute inset-0 overflow-auto bg-[radial-gradient(circle,theme(colors.border)_1px,transparent_1px)] [background-size:24px_24px] ${
+            wf
+              ? panning
+                ? "cursor-grabbing"
+                : moveMode
+                  ? "cursor-move"
+                  : "cursor-grab"
+              : ""
+          }`}
+        >
         {!wf ? (
           <div className="grid h-full place-items-center p-8">
             <div className="flex max-w-md flex-col items-center rounded-2xl border-2 border-dashed border-border px-10 py-14 text-center">
@@ -432,11 +664,17 @@ export default function ExecutionsPage() {
             </svg>
 
             {layout.nodes
-              .filter((n) => n.sticky)
+              // Only render notes that actually have text — skip empty
+              // frame-style stickies entirely so they don't show as blank cards.
+              .filter((n) => n.sticky && (n.parameters?.content ?? "").trim() !== "")
               .map((n, idx) => {
                 const off = offsetOf(n.name);
-                const content = n.parameters?.content ?? "";
-                const lines = content.split("\n");
+                // Trim the blank lines n8n authors often pad notes with so the
+                // text isn't pushed out of view and looks "empty".
+                const text = (n.parameters?.content ?? "").replace(/^\s+|\s+$/g, "");
+                const clean = (s: string) =>
+                  s.replace(/\[(.+?)\]\((.+?)\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
+                const lines = text.split("\n");
                 return (
                   <div
                     key={`sticky-${n.name}-${idx}`}
@@ -448,16 +686,16 @@ export default function ExecutionsPage() {
                       minHeight: n.h,
                       background: noteBg(n.parameters?.color),
                     }}
-                    className="absolute z-0 cursor-grab touch-none select-none rounded-xl border border-black/10 p-3 text-[0.7rem] leading-snug text-neutral-800 shadow-sm active:cursor-grabbing font-body"
+                    className="absolute z-0 cursor-grab touch-none select-none overflow-hidden rounded-xl border border-black/10 p-3 text-[0.7rem] leading-snug text-neutral-800 shadow-sm active:cursor-grabbing font-body"
                   >
                     {lines.map((line, i) =>
-                      line.startsWith("## ") ? (
+                      line.startsWith("## ") || line.startsWith("# ") ? (
                         <p key={i} className="mb-1 text-sm font-semibold">
-                          {line.slice(3)}
+                          {clean(line.replace(/^#+\s*/, ""))}
                         </p>
                       ) : (
                         <p key={i} className="whitespace-pre-wrap">
-                          {line.replace(/\*\*(.+?)\*\*/g, "$1")}
+                          {clean(line)}
                         </p>
                       )
                     )}
@@ -537,19 +775,31 @@ export default function ExecutionsPage() {
         {wf && (
           <div className="absolute bottom-4 left-4 z-30 flex items-center gap-1">
             <button
-              onClick={() => setZoom(1)}
+              onClick={() => setMoveMode((m) => !m)}
+              title={moveMode ? "Move workflow: on" : "Move whole workflow"}
+              aria-pressed={moveMode}
+              className={`grid h-9 w-9 place-items-center rounded-lg border transition-colors ${
+                moveMode
+                  ? "border-accent bg-accent text-white"
+                  : "border-border bg-card text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              <Move className="h-4 w-4" />
+            </button>
+            <button
+              onClick={() => zoomFromCenter(1)}
               className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted"
             >
               <Maximize2 className="h-4 w-4" />
             </button>
             <button
-              onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.1).toFixed(2)))}
+              onClick={() => zoomFromCenter(zoom + 0.1)}
               className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
             <button
-              onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}
+              onClick={() => zoomFromCenter(zoom - 0.1)}
               className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted"
             >
               <ZoomOut className="h-4 w-4" />
