@@ -18,7 +18,6 @@ export default function Footer() {
     <footer className="relative overflow-hidden border-t border-white/10 bg-foreground text-background">
       <div className="relative z-10 mx-auto max-w-6xl px-6 pt-20">
         <div className="grid gap-10 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
-          {/* Brand */}
           <div>
             <span className="inline-flex items-center text-2xl font-extrabold uppercase tracking-[0.02em] text-background select-none font-tech">
               <span className="relative mr-[0.02em] inline-flex">
@@ -36,7 +35,6 @@ export default function Footer() {
             </p>
           </div>
 
-          {/* Link columns */}
           {COLUMNS.map((col) => (
             <div key={col.title}>
               <h3 className="text-sm font-medium text-background font-body">
@@ -59,7 +57,6 @@ export default function Footer() {
         </div>
       </div>
 
-      {/* Giant faded wordmark */}
       <div
         aria-hidden="true"
         className="pointer-events-none relative z-0 mt-12 w-full select-none text-center"

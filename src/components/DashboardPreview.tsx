@@ -10,7 +10,6 @@ export default function DashboardPreview() {
       transition={{ duration: 0.8, delay: 0.5, ease: [0.23, 1, 0.32, 1] }}
       className="mt-8 w-full max-w-5xl"
     >
-      {/* Frosted glass wrapper */}
       <div
         className="rounded-2xl overflow-hidden p-3 md:p-4"
         style={{

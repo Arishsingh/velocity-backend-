@@ -9,7 +9,6 @@ export default function Features() {
   return (
     <section className="relative w-full bg-background px-6 py-24 md:py-32">
       <div className="mx-auto max-w-6xl">
-        {/* Heading */}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -29,7 +28,6 @@ export default function Features() {
           </p>
         </motion.div>
 
-        {/* Bento grid */}
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -37,7 +35,6 @@ export default function Features() {
           transition={{ duration: 0.6, delay: 0.1, ease: EASE }}
           className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-3 md:grid-rows-2 md:h-[600px]"
         >
-          {/* A — tall left card */}
           <div className="flex flex-col rounded-3xl border border-border bg-card p-6 md:row-span-2">
             <div className="min-h-[200px] flex-1 overflow-hidden rounded-2xl bg-muted">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -60,7 +57,6 @@ export default function Features() {
             </button>
           </div>
 
-          {/* B — trusted by */}
           <div className="flex flex-col overflow-hidden rounded-3xl border border-border bg-card">
             <div className="min-h-[140px] flex-1 overflow-hidden bg-muted">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -77,7 +73,6 @@ export default function Features() {
             </p>
           </div>
 
-          {/* C — stat */}
           <div className="flex flex-col justify-between rounded-3xl border border-border bg-card p-6">
             <Sparkles className="h-9 w-9 self-end text-foreground" />
             <div className="mt-4">
@@ -90,7 +85,6 @@ export default function Features() {
             </div>
           </div>
 
-          {/* D — wide bottom card */}
           <div className="flex items-center gap-4 overflow-hidden rounded-3xl border border-border bg-card md:col-span-2">
             <p className="flex-1 p-6 text-lg font-medium leading-snug text-muted-foreground font-body">
               <span className="text-foreground">Elevates your team&apos;s

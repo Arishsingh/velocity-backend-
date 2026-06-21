@@ -9,13 +9,11 @@ import FAQ from "@/components/FAQ";
 export default function Home() {
   return (
     <div className="relative bg-background">
-      {/* First page — hero */}
       <div className="relative h-screen flex flex-col overflow-hidden">
         <Navbar />
         <Hero />
       </div>
 
-      {/* Next pages */}
       <Features />
       <Composer />
       <FAQ />

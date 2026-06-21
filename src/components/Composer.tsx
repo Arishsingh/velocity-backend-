@@ -21,15 +21,12 @@ export default function Composer() {
         transition={{ duration: 0.6, ease: EASE }}
         className="mx-auto max-w-2xl"
       >
-        {/* Toolbar */}
         <div className="relative">
-          {/* Tooltip */}
           <div className="pointer-events-none absolute -top-14 left-1/2 -translate-x-1/2 rounded-full bg-card px-3 py-1.5 text-xs text-muted-foreground shadow-[0_4px_16px_rgba(0,0,0,0.1)] font-body">
             Generate workflow
           </div>
 
           <div className="flex items-center justify-between gap-4 rounded-[2rem] border border-border bg-card p-2 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18)]">
-            {/* Left group */}
             <div className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5">
               <span className="pr-2 text-sm font-medium text-foreground font-body">
                 Flow 01
@@ -46,7 +43,6 @@ export default function Composer() {
               )}
             </div>
 
-            {/* Right group */}
             <div className="flex items-center gap-2 pr-1">
               <span
                 aria-hidden="true"
@@ -59,7 +55,6 @@ export default function Composer() {
           </div>
         </div>
 
-        {/* Fading paragraph */}
         <div className="relative mt-10">
           <p className="text-xl md:text-2xl leading-relaxed tracking-tight text-foreground font-body [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
             <span className="rounded bg-muted px-1 text-foreground">

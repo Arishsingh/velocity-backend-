@@ -16,12 +16,10 @@ export default function IntroDesktop() {
         transition={{ duration: 0.6, ease: EASE }}
         className="mx-auto flex max-w-4xl flex-col items-center text-center"
       >
-        {/* Label */}
         <span className="text-sm text-muted-foreground font-body">
           Introducing Velocity
         </span>
 
-        {/* Heading */}
         <h2 className="mt-4 font-tech text-3xl sm:text-4xl md:text-5xl font-normal leading-[1.1] tracking-tight whitespace-nowrap">
           <span className="text-foreground">Describe Your Workflow</span>
           <br />
@@ -34,13 +32,11 @@ export default function IntroDesktop() {
           </span>
         </h2>
 
-        {/* Subtext */}
         <p className="mt-6 max-w-md text-balance text-sm md:text-base leading-relaxed text-muted-foreground font-body">
           Build smarter workflows, connect your favorite tools, and scale
           automation faster than ever before.
         </p>
 
-        {/* CTA button */}
         <Link
           href="/login"
           className="mt-8 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"

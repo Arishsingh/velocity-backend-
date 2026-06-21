@@ -64,8 +64,6 @@ export default function LoginPage() {
     setStatus("loading");
     setMessage("");
 
-    // Try to sign in first; if the account doesn't exist, create it
-    // (server-side, already confirmed — no email is sent) then sign in.
     let result = await supabase.auth.signInWithPassword({ email, password });
 
     if (result.error) {
@@ -112,7 +110,6 @@ export default function LoginPage() {
 
   return (
     <div className="relative min-h-screen bg-background">
-      {/* Intro splash */}
       <AnimatePresence>
         {showSplash && (
           <motion.div
@@ -126,7 +123,6 @@ export default function LoginPage() {
         )}
       </AnimatePresence>
 
-      {/* Login — only mounted after the splash */}
       {!showSplash && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -134,7 +130,6 @@ export default function LoginPage() {
           transition={{ duration: 0.5, ease: EASE, delay: 0.45 }}
           className="grid min-h-screen grid-cols-1 gap-4 p-4 lg:grid-cols-2"
         >
-          {/* Back to home */}
           <Link
             href="/"
             className="absolute left-6 top-6 z-10 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground font-body"
@@ -143,7 +138,6 @@ export default function LoginPage() {
             Back
           </Link>
 
-          {/* Left — form */}
           <div className="relative flex flex-col items-center justify-center px-6 py-16">
             <div className="w-full max-w-sm text-center">
               <h1 className="text-2xl font-medium tracking-tight text-foreground font-body">
@@ -202,7 +196,6 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Brand */}
             <div className="absolute bottom-8 left-1/2 -translate-x-1/2">
               <span className="inline-flex items-center text-lg font-extrabold uppercase tracking-[0.02em] text-foreground select-none font-tech">
                 <span className="relative mr-[0.02em] inline-flex">
@@ -217,7 +210,6 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Right — image */}
           <div className="relative hidden overflow-hidden rounded-3xl lg:block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img

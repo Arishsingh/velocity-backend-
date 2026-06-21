@@ -17,8 +17,6 @@ export default function DashboardPage() {
       return;
     }
 
-    // INITIAL_SESSION fires once after the client has parsed any auth tokens
-    // in the URL (i.e. after returning from a magic link).
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || (event === "INITIAL_SESSION" && !session)) {
         router.replace("/login");
@@ -49,7 +47,6 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Top bar */}
       <header className="flex items-center justify-between border-b border-border px-6 py-5 md:px-10">
         <span className="inline-flex items-center text-lg font-extrabold uppercase tracking-[0.02em] text-foreground select-none font-tech">
           <span className="relative mr-[0.02em] inline-flex">
@@ -69,7 +66,6 @@ export default function DashboardPage() {
         </button>
       </header>
 
-      {/* Content */}
       <main className="mx-auto max-w-5xl px-6 py-16 md:px-10">
         <h1 className="font-tech text-3xl md:text-4xl font-normal tracking-tight text-foreground">
           Welcome back

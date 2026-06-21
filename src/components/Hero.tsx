@@ -9,7 +9,6 @@ const EASE = [0.23, 1, 0.32, 1] as const;
 export default function Hero() {
   return (
     <section className="relative flex-1 min-h-0 overflow-hidden">
-      {/* Background image */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/vvv.png"
@@ -19,15 +18,12 @@ export default function Hero() {
         draggable={false}
       />
 
-      {/* Bottom fade — smooth blend into the next section */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-48 md:h-64 bg-gradient-to-b from-transparent to-background"
       />
 
-      {/* Content */}
       <div className="relative z-10 flex flex-col items-center w-full px-6 pt-16 md:pt-20">
-        {/* Headline */}
         <motion.h1
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -46,9 +42,6 @@ export default function Hero() {
           Builds Automations at the Speed of Thought
         </motion.h1>
 
-        {/* Badge */}
-
-        {/* Subheadline */}
         <motion.p
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -76,34 +69,10 @@ export default function Hero() {
               strokeLinecap="round"
             >
               <path d="M5 12h3M12 12h2M18 8.5l-2 1.7M18 15.5l-2-1.7" />
-              <circle
-                cx="3.5"
-                cy="12"
-                r="1.6"
-                fill="currentColor"
-                stroke="none"
-              />
-              <circle
-                cx="10"
-                cy="12"
-                r="1.6"
-                fill="currentColor"
-                stroke="none"
-              />
-              <circle
-                cx="20"
-                cy="7.5"
-                r="1.6"
-                fill="currentColor"
-                stroke="none"
-              />
-              <circle
-                cx="20"
-                cy="16.5"
-                r="1.6"
-                fill="currentColor"
-                stroke="none"
-              />
+              <circle cx="3.5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="10" cy="12" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="20" cy="7.5" r="1.6" fill="currentColor" stroke="none" />
+              <circle cx="20" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
             </svg>
             n8n
           </span>
@@ -119,7 +88,6 @@ export default function Hero() {
           </span>
         </motion.div>
 
-        {/* Dashboard preview */}
         <DashboardPreview />
       </div>
     </section>

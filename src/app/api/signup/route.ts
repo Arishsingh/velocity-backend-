@@ -20,7 +20,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // Create the user already email-confirmed — no verification email is sent.
   const { error } = await admin.auth.admin.createUser({
     email,
     password,

@@ -47,7 +47,6 @@ export default function FAQ() {
   return (
     <section className="relative w-full bg-background px-6 pb-24 md:pb-32">
       <div className="mx-auto max-w-3xl">
-        {/* Heading */}
         <motion.h2
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -58,7 +57,6 @@ export default function FAQ() {
           Frequently asked questions
         </motion.h2>
 
-        {/* Accordion */}
         <div className="mt-12 divide-y divide-border border-y border-border">
           {FAQS.map((faq, i) => {
             const isOpen = open === i;
