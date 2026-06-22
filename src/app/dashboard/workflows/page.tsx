@@ -375,6 +375,7 @@ const CHIPS: { icon: LucideIcon; label: string; prompt: string }[] = [
 ];
 
 export default function WorkflowsChat() {
+  const router = useRouter();
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -385,9 +386,22 @@ export default function WorkflowsChat() {
   const [error, setError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const attachRef = useRef<HTMLInputElement>(null);
 
   function resetComposerHeight() {
     if (taRef.current) taRef.current.style.height = "auto";
+  }
+
+  // Attach a file by appending its text into the composer (e.g. an existing
+  // workflow JSON or notes to build from).
+  function onAttachFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (file) {
+      file.text().then((text) => {
+        setInput((prev) => (prev ? `${prev}\n\n${text}` : text));
+      });
+    }
+    e.target.value = "";
   }
 
   useEffect(() => {
@@ -564,11 +578,19 @@ export default function WorkflowsChat() {
     <div className="flex items-end gap-1 rounded-3xl border border-border bg-card px-2 py-1.5 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
       <button
         type="button"
-        title="Attach"
+        title="Attach a file"
+        onClick={() => attachRef.current?.click()}
         className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <Plus className="h-5 w-5" />
       </button>
+      <input
+        ref={attachRef}
+        type="file"
+        accept=".json,.txt,.md,application/json,text/plain"
+        onChange={onAttachFile}
+        className="hidden"
+      />
       <textarea
         ref={taRef}
         value={input}
@@ -590,6 +612,7 @@ export default function WorkflowsChat() {
       <button
         type="button"
         title="Settings"
+        onClick={() => router.push("/dashboard/settings")}
         className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <Settings2 className="h-[18px] w-[18px]" />
@@ -622,7 +645,7 @@ export default function WorkflowsChat() {
                 <div
                   className={`rounded-2xl px-4 py-3 text-sm leading-relaxed font-body ${
                     m.role === "user"
-                      ? "max-w-[85%] whitespace-pre-wrap bg-primary text-primary-foreground"
+                      ? "max-w-[85%] whitespace-pre-wrap bg-primary text-primary-foreground dark:bg-secondary dark:text-foreground"
                       : "w-full border border-border bg-card text-foreground"
                   }`}
                 >

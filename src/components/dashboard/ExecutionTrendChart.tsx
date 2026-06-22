@@ -18,6 +18,10 @@ export default function ExecutionTrendChart() {
   const [hover, setHover] = useState<number | null>(null);
 
   const labelEvery = 3;
+  const totalExecutions = TREND.reduce(
+    (sum, p) => sum + p.successful + p.failed + p.skipped,
+    0
+  );
 
   return (
     <div className="rounded-xl border border-border bg-card p-6">
@@ -34,7 +38,7 @@ export default function ExecutionTrendChart() {
             Total Executions
           </p>
           <p className="text-2xl font-semibold tracking-tight text-foreground font-body">
-            18,732
+            {totalExecutions.toLocaleString()}
           </p>
         </div>
 
@@ -67,6 +71,13 @@ export default function ExecutionTrendChart() {
         </div>
       </div>
 
+      {TREND.length === 0 ? (
+        <div className="mt-6 grid h-56 place-items-center rounded-lg border border-dashed border-border text-center">
+          <p className="text-sm text-muted-foreground font-body">
+            No executions yet — run a workflow to see its trend here.
+          </p>
+        </div>
+      ) : (
       <div className="mt-6 flex gap-3">
         <div className="flex flex-col justify-between py-1 text-[0.65rem] text-muted-foreground font-body">
           {Y_TICKS.map((t) => (
@@ -134,6 +145,7 @@ export default function ExecutionTrendChart() {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

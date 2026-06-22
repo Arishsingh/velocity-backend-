@@ -18,6 +18,39 @@ type GeminiContent = { role: "user" | "model"; parts: GeminiPart[] };
 const DIRECTIVE =
   "CRITICAL: Output ONLY the final answer in the exact format requested. Do NOT include any reasoning, planning, internal monologue, bullet-point thoughts, restatement of the task, or commentary about your role. Begin the answer immediately.";
 
+const RATE_LIMIT_MESSAGE =
+  "The model is rate limited right now. Please wait a moment and retry.";
+
+// A 429 whose body mentions quota/billing (or "limit: 0") means the API key's
+// free-tier allowance is exhausted — retrying won't help, so say so plainly.
+const QUOTA_MESSAGE =
+  "Gemini API quota exhausted. Enable billing on your Google Cloud project, " +
+  "or wait for the daily free-tier reset, then try again.";
+
+function isQuotaExhausted(body: string): boolean {
+  return /\blimit:\s*0\b|exceeded your current quota|billing/i.test(body);
+}
+
+// Transient 429/503 responses are worth retrying. We retry a couple of times,
+// but only wait when the API's suggested delay (Retry-After header or Gemini's
+// RetryInfo body) is short — a long delay means a hard quota is exhausted, so
+// waiting inside the request budget wouldn't help and we surface the message.
+const MAX_RETRIES = 2;
+const MAX_BACKOFF_MS = 12_000;
+
+function suggestedDelayMs(res: Response, body: string): number | null {
+  const header = res.headers.get("retry-after");
+  if (header) {
+    const seconds = Number(header);
+    if (!Number.isNaN(seconds)) return seconds * 1000;
+  }
+  const match = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+  if (match) return Math.ceil(parseFloat(match[1]) * 1000);
+  return null;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function generate(
   contents: GeminiContent[],
   maxTokens: number,
@@ -26,34 +59,50 @@ async function generate(
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set.");
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents,
+          generationConfig: { maxOutputTokens: maxTokens, temperature },
+        }),
       },
-      body: JSON.stringify({
-        contents,
-        generationConfig: { maxOutputTokens: maxTokens, temperature },
-      }),
-    },
-  );
+    );
 
-  if (!res.ok) {
+    if (res.ok) {
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts ?? [];
+      return parts.map((p: GeminiPart) => p.text ?? "").join("");
+    }
+
     const detail = await res.text();
+    // Quota exhaustion won't clear by retrying — fail fast with a clear message.
+    if (res.status === 429 && isQuotaExhausted(detail)) {
+      throw new Error(QUOTA_MESSAGE);
+    }
+    const transient = res.status === 429 || res.status === 503;
+
+    if (transient && attempt < MAX_RETRIES) {
+      const suggested = suggestedDelayMs(res, detail);
+      // Exponential fallback (0.8s, 1.6s) with jitter when no hint is given.
+      const backoff = suggested ?? 800 * 2 ** attempt;
+      if (backoff <= MAX_BACKOFF_MS) {
+        await sleep(backoff + Math.floor(Math.random() * 300));
+        continue;
+      }
+    }
+
     if (res.status === 429) {
-      throw new Error(
-        "The model is rate limited right now. Please wait a moment and retry.",
-      );
+      throw new Error(isQuotaExhausted(detail) ? QUOTA_MESSAGE : RATE_LIMIT_MESSAGE);
     }
     throw new Error(`Gemini error ${res.status}: ${detail}`);
   }
-
-  const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts ?? [];
-  return parts.map((p: GeminiPart) => p.text ?? "").join("");
 }
 
 // Fold the system prompt into the first user turn (this wrapper sends the

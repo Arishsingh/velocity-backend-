@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Play,
   Upload,
@@ -344,6 +345,42 @@ export default function ExecutionsPage() {
     }
   }
 
+  // Download the workflow JSON to disk.
+  function saveWorkflow() {
+    if (!wf) return;
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(wf, null, 2)], { type: "application/json" })
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${wf.name ?? "workflow"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // Native share sheet when available, otherwise copy the JSON to the clipboard.
+  async function shareWorkflow() {
+    if (!wf) return;
+    const text = JSON.stringify(wf, null, 2);
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: wf.name ?? "Workflow", text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    } catch {
+      // share cancelled or unavailable — ignore
+    }
+  }
+
+  const [tags, setTags] = useState<string[]>([]);
+  function addTag() {
+    const t = window.prompt("Add a tag")?.trim();
+    if (t) setTags((prev) => (prev.includes(t) ? prev : [...prev, t]));
+  }
+
   function startNodeDrag(e: React.PointerEvent, name: string) {
     if (moveMode) return; // let the drag bubble up and move the whole workflow
     e.preventDefault();
@@ -540,7 +577,25 @@ export default function ExecutionsPage() {
           <span className="font-medium text-foreground">
             {wf?.name ?? "Untitled workflow"}
           </span>
-          <button className="ml-1 text-xs text-muted-foreground hover:text-muted-foreground">
+          {tags.map((t) => (
+            <span
+              key={t}
+              className="ml-1 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-foreground"
+            >
+              {t}
+              <button
+                onClick={() => setTags((prev) => prev.filter((x) => x !== t))}
+                className="text-muted-foreground transition-colors hover:text-foreground"
+                aria-label={`Remove ${t}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button
+            onClick={addTag}
+            className="ml-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
             + Add tag
           </button>
         </div>
@@ -554,12 +609,6 @@ export default function ExecutionsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="flex items-center gap-2 text-sm text-muted-foreground font-body">
-            Inactive
-            <span className="h-5 w-9 rounded-full bg-muted p-0.5">
-              <span className="block h-4 w-4 rounded-full bg-muted-foreground" />
-            </span>
-          </span>
           {wf && (
             <button
               onClick={copyWorkflow}
@@ -582,11 +631,20 @@ export default function ExecutionsPage() {
               Clear
             </button>
           )}
-          <button className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-card font-body">
-            <Share2 className="h-4 w-4" />
-            Share
-          </button>
-          <button className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 font-body">
+          {wf && (
+            <button
+              onClick={shareWorkflow}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-card font-body"
+            >
+              <Share2 className="h-4 w-4" />
+              Share
+            </button>
+          )}
+          <button
+            onClick={saveWorkflow}
+            disabled={!wf}
+            className="rounded-lg bg-white px-4 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-50 font-body"
+          >
             Save
           </button>
         </div>
@@ -625,7 +683,7 @@ export default function ExecutionsPage() {
               </p>
               <button
                 onClick={() => fileInput.current?.click()}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 font-body"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-medium text-black transition-opacity hover:opacity-90 font-body"
               >
                 <Upload className="h-4 w-4" />
                 Browse files
@@ -752,12 +810,14 @@ export default function ExecutionsPage() {
                     {n.name}
                   </span>
                   {isTerminal && (
-                    <button
+                    <Link
+                      href="/dashboard/workflows"
+                      title="Add a step in the builder"
                       style={{ left: ex + NODE + 36, top: ey + NODE / 2 - 12 }}
-                      className="absolute grid h-6 w-6 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-muted-foreground hover:text-muted-foreground"
+                      className="absolute grid h-6 w-6 place-items-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-muted-foreground hover:text-foreground"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                    </button>
+                    </Link>
                   )}
                 </div>
               );
@@ -804,7 +864,14 @@ export default function ExecutionsPage() {
             >
               <ZoomOut className="h-4 w-4" />
             </button>
-            <button className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted">
+            <button
+              onClick={() => {
+                setOffsets({});
+                zoomFromCenter(1);
+              }}
+              title="Tidy up — reset node positions"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted"
+            >
               <Wand2 className="h-4 w-4" />
             </button>
           </div>

@@ -106,46 +106,48 @@
 }
 
 .dark {
-  --background: hsl(210 14% 9%);
+  /* Flat neutral near-black shades (no blue tint): darker base, lighter
+     elevated surfaces, subtle dividers. */
+  --background: hsl(0 0% 10%);
   --foreground: hsl(0 0% 95%);
 
-  --card: hsl(210 12% 13%);
+  --card: hsl(0 0% 14%);
   --card-foreground: hsl(0 0% 95%);
-  --popover: hsl(210 12% 13%);
+  --popover: hsl(0 0% 14%);
   --popover-foreground: hsl(0 0% 95%);
 
   /* Light primary on dark — buttons & user bubbles stand out (iMessage-style). */
   --primary: hsl(0 0% 95%);
-  --primary-foreground: hsl(210 14% 12%);
+  --primary-foreground: hsl(0 0% 10%);
 
-  --secondary: hsl(210 10% 18%);
+  --secondary: hsl(0 0% 17%);
   --secondary-foreground: hsl(0 0% 95%);
 
-  --muted: hsl(210 10% 17%);
-  --muted-foreground: hsl(210 8% 62%);
+  --muted: hsl(0 0% 16%);
+  --muted-foreground: hsl(0 0% 62%);
 
   --accent: hsl(239 84% 67%);
   --accent-foreground: hsl(0 0% 100%);
 
   --destructive: hsl(0 72% 55%);
 
-  --border: hsl(210 10% 22%);
-  --input: hsl(210 10% 22%);
+  --border: hsl(0 0% 20%);
+  --input: hsl(0 0% 20%);
   --ring: hsl(239 84% 67%);
 
   --chart-1: hsl(239 84% 67%);
   --chart-2: hsl(0 0% 90%);
-  --chart-3: hsl(210 8% 62%);
-  --chart-4: hsl(210 10% 30%);
-  --chart-5: hsl(210 10% 22%);
+  --chart-3: hsl(0 0% 62%);
+  --chart-4: hsl(0 0% 30%);
+  --chart-5: hsl(0 0% 22%);
 
-  --sidebar: hsl(210 14% 11%);
+  --sidebar: hsl(0 0% 8%);
   --sidebar-foreground: hsl(0 0% 95%);
   --sidebar-primary: hsl(0 0% 95%);
-  --sidebar-primary-foreground: hsl(210 14% 12%);
-  --sidebar-accent: hsl(210 10% 18%);
+  --sidebar-primary-foreground: hsl(0 0% 10%);
+  --sidebar-accent: hsl(0 0% 17%);
   --sidebar-accent-foreground: hsl(0 0% 95%);
-  --sidebar-border: hsl(210 10% 22%);
+  --sidebar-border: hsl(0 0% 20%);
   --sidebar-ring: hsl(239 84% 67%);
 
   --shadow-dashboard: 0 25px 80px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);

@@ -33,12 +33,13 @@ export default function Composer() {
               </span>
               {[CornerDownRight, Sparkles, GitBranch, AlignLeft].map(
                 (Icon, i) => (
-                  <button
+                  <span
                     key={i}
-                    className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                    aria-hidden="true"
+                    className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground"
                   >
                     <Icon className="h-4 w-4" />
-                  </button>
+                  </span>
                 )
               )}
             </div>
@@ -48,9 +49,12 @@ export default function Composer() {
                 aria-hidden="true"
                 className="h-9 w-9 rounded-full bg-gradient-to-b from-neutral-600 to-neutral-900 shadow-inner"
               />
-              <button className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-b from-neutral-100 to-neutral-400 shadow-[0_4px_12px_rgba(0,0,0,0.2)]">
+              <span
+                aria-hidden="true"
+                className="grid h-11 w-11 place-items-center rounded-full bg-gradient-to-b from-neutral-100 to-neutral-400 shadow-[0_4px_12px_rgba(0,0,0,0.2)]"
+              >
                 <Play className="h-4 w-4 fill-neutral-800 text-neutral-800" />
-              </button>
+              </span>
             </div>
           </div>
         </div>

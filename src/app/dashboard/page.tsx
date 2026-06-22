@@ -40,8 +40,12 @@ function exportCsv() {
   URL.revokeObjectURL(url);
 }
 
+const RANGES = ["Last 7 days", "Last 30 days", "Last 90 days"] as const;
+
 export default function DashboardOverview() {
   const [name, setName] = useState("there");
+  const [range, setRange] = useState<(typeof RANGES)[number]>("Last 30 days");
+  const [rangeOpen, setRangeOpen] = useState(false);
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -58,14 +62,41 @@ export default function DashboardOverview() {
           Welcome back, <span className="capitalize">{name}</span>
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <button className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body">
-            6 May – 4 Jun 2025
-            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-          </button>
-          <button className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body">
-            Last 30 days
-            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-          </button>
+          <div className="relative">
+            <button
+              onClick={() => setRangeOpen((o) => !o)}
+              className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
+            >
+              {range}
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            </button>
+            {rangeOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-10"
+                  onClick={() => setRangeOpen(false)}
+                />
+                <div className="absolute right-0 z-20 mt-1 w-40 rounded-lg border border-border bg-card p-1 shadow-lg">
+                  {RANGES.map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => {
+                        setRange(r);
+                        setRangeOpen(false);
+                      }}
+                      className={`flex w-full items-center rounded-md px-3 py-1.5 text-left text-sm transition-colors font-body ${
+                        r === range
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
           <button
             onClick={exportCsv}
             className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body"

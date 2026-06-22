@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Search, MoreHorizontal, ChevronRight } from "lucide-react";
 
 import { EXECUTIONS, type Execution } from "@/lib/dashboardData";
@@ -34,10 +35,13 @@ export default function RecentExecutions() {
               className="h-9 w-56 rounded-lg border border-border bg-background pl-9 pr-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
             />
           </div>
-          <button className="flex items-center gap-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body">
+          <Link
+            href="/dashboard/executions"
+            className="flex items-center gap-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body"
+          >
             View All
             <ChevronRight className="h-4 w-4" />
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -106,7 +110,9 @@ export default function RecentExecutions() {
                   colSpan={9}
                   className="py-8 text-center text-muted-foreground"
                 >
-                  No executions match your search.
+                  {EXECUTIONS.length === 0
+                    ? "No executions yet — run a workflow to see it here."
+                    : "No executions match your search."}
                 </td>
               </tr>
             )}

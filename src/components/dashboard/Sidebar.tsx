@@ -148,24 +148,28 @@ export default function Sidebar({ email }: { email: string | null }) {
       </div>
 
       {collapsed ? (
-        <button
-          title="Spark Pixel Team"
+        <Link
+          href="/dashboard/settings"
+          title="Workspace settings"
           className="mt-5 grid h-10 w-10 mx-auto place-items-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:bg-muted/60"
         >
           <Boxes className="h-[18px] w-[18px]" />
-        </button>
+        </Link>
       ) : (
-        <button className="mt-5 flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60">
+        <Link
+          href="/dashboard/settings"
+          className="mt-5 flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+        >
           <span className="flex flex-col">
             <span className="text-[0.65rem] uppercase tracking-wider text-muted-foreground font-body">
               Workspace
             </span>
             <span className="text-sm font-medium text-foreground font-body">
-              Spark Pixel Team
+              My Workspace
             </span>
           </span>
           <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
-        </button>
+        </Link>
       )}
 
       <nav className="mt-2 flex-1 overflow-y-auto overflow-x-hidden">
@@ -175,14 +179,18 @@ export default function Sidebar({ email }: { email: string | null }) {
       </nav>
 
       {collapsed ? (
-        <button
+        <Link
+          href="/dashboard/settings"
           title={name}
           className="mt-2 grid h-10 w-10 mx-auto place-items-center rounded-full bg-muted text-xs font-semibold uppercase text-foreground transition-colors hover:bg-muted/60 font-body"
         >
           {name.slice(0, 2)}
-        </button>
+        </Link>
       ) : (
-        <button className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60">
+        <Link
+          href="/dashboard/settings"
+          className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+        >
           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold uppercase text-foreground font-body">
             {name.slice(0, 2)}
           </span>
@@ -193,7 +201,7 @@ export default function Sidebar({ email }: { email: string | null }) {
             <span className="text-xs text-muted-foreground font-body">Owner</span>
           </span>
           <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
-        </button>
+        </Link>
       )}
     </aside>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "motion/react";
 import { Sparkles, ArrowRight } from "lucide-react";
 
@@ -49,12 +50,15 @@ export default function Features() {
               Built by automation experts to deliver reliable, timeless
               workflows.
             </h3>
-            <button className="mt-6 inline-flex w-fit items-center gap-3 rounded-full bg-primary py-3 pl-5 pr-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body">
+            <Link
+              href="/login"
+              className="mt-6 inline-flex w-fit items-center gap-3 rounded-full bg-primary py-3 pl-5 pr-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
+            >
               Explore workflows
               <span className="grid h-7 w-7 place-items-center rounded-full bg-background/20">
                 <ArrowRight className="h-4 w-4" />
               </span>
-            </button>
+            </Link>
           </div>
 
           <div className="flex flex-col overflow-hidden rounded-3xl border border-border bg-card">

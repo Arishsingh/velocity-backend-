@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Search, Bell, HelpCircle, LogOut } from "lucide-react";
 
 import ThemeToggle from "@/components/ThemeToggle";
@@ -36,16 +37,24 @@ export default function Topbar({
         </div>
 
         <ThemeToggle />
-        <button className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        <Link
+          href="/dashboard/monitoring"
+          title="Monitoring & alerts"
+          className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
           <Bell className="h-[18px] w-[18px]" />
-        </button>
-        <button className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+        </Link>
+        <Link
+          href="/dashboard/help"
+          title="Help"
+          className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
           <HelpCircle className="h-[18px] w-[18px]" />
-        </button>
+        </Link>
         <button
           onClick={onSignOut}
           title="Sign out"
-          className="grid h-9 w-9 place-items-center rounded-full bg-foreground text-xs font-semibold text-background transition-opacity hover:opacity-80"
+          className="grid h-9 w-9 place-items-center rounded-full bg-foreground text-xs font-semibold text-background transition-opacity hover:opacity-80 dark:bg-muted dark:text-foreground"
         >
           {initials}
         </button>
