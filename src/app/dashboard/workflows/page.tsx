@@ -26,6 +26,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
+import DeployToN8n from "@/components/DeployToN8n";
 
 type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
 
@@ -134,6 +135,7 @@ function CodeBlock({
           </span>
         </button>
         <span className="flex shrink-0 items-center gap-1.5">
+          <DeployToN8n workflowJson={code} />
           <button
             onClick={copy}
             className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
