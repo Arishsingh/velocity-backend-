@@ -9,6 +9,8 @@ import {
   Play,
   LayoutTemplate,
   Activity,
+  Rocket,
+  Plug,
   Users,
   CreditCard,
   Boxes,
@@ -29,9 +31,11 @@ const MAIN: Item[] = [
   { label: "Executions", href: "/dashboard/executions", icon: Play },
   { label: "Templates", href: "/dashboard/templates", icon: LayoutTemplate },
   { label: "Monitoring", href: "/dashboard/monitoring", icon: Activity },
+  { label: "Deployments", href: "/dashboard/deployments", icon: Rocket },
 ];
 
 const MANAGE: Item[] = [
+  { label: "Connections", href: "/dashboard/connections", icon: Plug },
   { label: "Team & Members", href: "/dashboard/team", icon: Users },
   { label: "Billing & Subscription", href: "/dashboard/billing", icon: CreditCard },
   { label: "Integrations", href: "/dashboard/integrations", icon: Boxes },

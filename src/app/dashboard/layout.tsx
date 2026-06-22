@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   "/dashboard/connections": "Connections",
   "/dashboard/templates": "Templates",
   "/dashboard/monitoring": "Monitoring",
+  "/dashboard/deployments": "Deployments",
   "/dashboard/ai-assistant": "AI Assistant",
   "/dashboard/team": "Team & Members",
   "/dashboard/billing": "Billing & Subscription",
