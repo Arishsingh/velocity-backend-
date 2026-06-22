@@ -1,16 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Plug, Loader2, ExternalLink, Server, Trash2 } from "lucide-react";
+import { Check, Plug, Loader2, Server, Trash2, KeyRound } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
-
-type Conn = {
-  name: string;
-  category: string;
-  credential: string;
-  guide: string;
-};
+import { SERVICES, oauthProviderFor, type ServiceDef } from "@/lib/providers";
 
 type N8nConn = { id: string; name: string; base_url: string; status: string };
 
@@ -25,28 +19,39 @@ async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   return fetch(path, { ...init, headers });
 }
 
-const SERVICES: Conn[] = [
-  { name: "Gmail", category: "Email", credential: "OAuth", guide: "Sign in with Google and grant Velocity read/send access." },
-  { name: "Slack", category: "Chat", credential: "OAuth", guide: "Authorize the Velocity app in your Slack workspace." },
-  { name: "Google Sheets", category: "Spreadsheets", credential: "OAuth", guide: "Sign in with Google and pick the spreadsheets to share." },
-  { name: "Notion", category: "Docs", credential: "API key", guide: "Create an internal integration and paste its secret." },
-  { name: "Stripe", category: "Payments", credential: "API key", guide: "Copy a restricted API key from the Stripe dashboard." },
-  { name: "GitHub", category: "Dev", credential: "OAuth", guide: "Authorize Velocity and choose the repos to expose." },
-  { name: "HTTP / Webhook", category: "Generic", credential: "None", guide: "No credential needed — point a webhook at your flow." },
-  { name: "Postgres", category: "Database", credential: "Connection string", guide: "Paste a read-only connection string." },
-];
-
 export default function ConnectionsPage() {
-  const [connected, setConnected] = useState<Record<string, boolean>>({});
-  const [pending, setPending] = useState<string | null>(null);
-
+  // --- n8n instances (built earlier) ---
   const [instances, setInstances] = useState<N8nConn[]>([]);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
   const [saving, setSaving] = useState(false);
   const [connError, setConnError] = useState("");
 
+  // --- service connections ---
+  const [connected, setConnected] = useState<Set<string>>(new Set());
+  const [oauthConfigured, setOauthConfigured] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  // Initialize from the OAuth callback result in the URL (client-only mount).
+  const [notice, setNotice] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connected")) return `Connected ${params.get("connected")}.`;
+    if (params.get("error")) return `Connection failed: ${params.get("error")}`;
+    return "";
+  });
+
+  // Secret modal (api_key / connection_string)
+  const [secretModal, setSecretModal] = useState<ServiceDef | null>(null);
+  const [secretValue, setSecretValue] = useState("");
+  // OAuth configure modal (bring-your-own-app)
+  const [configModal, setConfigModal] = useState<{
+    provider: string;
+    service: string;
+  } | null>(null);
+  const [configForm, setConfigForm] = useState({ clientId: "", clientSecret: "" });
+  const [modalError, setModalError] = useState("");
+
   useEffect(() => {
-    (async () => {
+    void (async () => {
       try {
         const res = await authFetch("/api/connections/n8n");
         const json = await res.json();
@@ -54,7 +59,24 @@ export default function ConnectionsPage() {
       } catch {
         // leave empty
       }
+      try {
+        const res = await authFetch("/api/connections/services");
+        const json = await res.json();
+        if (res.ok) {
+          setConnected(
+            new Set((json.services ?? []).map((s: { service: string }) => s.service)),
+          );
+          setOauthConfigured(new Set(json.oauthConfigured ?? []));
+        }
+      } catch {
+        // leave empty
+      }
     })();
+    // Clear the OAuth result params from the URL (notice was read at init).
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connected") || params.get("error")) {
+      window.history.replaceState({}, "", "/dashboard/connections");
+    }
   }, []);
 
   async function addInstance(e: React.FormEvent) {
@@ -68,9 +90,8 @@ export default function ConnectionsPage() {
         body: JSON.stringify(form),
       });
       const json = await res.json();
-      if (!res.ok) {
-        setConnError(json.error ?? "Could not connect.");
-      } else {
+      if (!res.ok) setConnError(json.error ?? "Could not connect.");
+      else {
         setInstances((list) => [...list, json.connection]);
         setForm({ name: "", baseUrl: "", apiKey: "" });
       }
@@ -85,24 +106,122 @@ export default function ConnectionsPage() {
     try {
       await authFetch(`/api/connections/n8n/${id}`, { method: "DELETE" });
     } catch {
-      // optimistic removal regardless
+      // optimistic
     }
     setInstances((list) => list.filter((c) => c.id !== id));
   }
 
-  function connect(name: string) {
-    if (connected[name] || pending) return;
-    setPending(name);
-    setTimeout(() => {
-      setConnected((c) => ({ ...c, [name]: true }));
-      setPending(null);
-    }, 900);
+  // --- service handlers ---
+  function startConnect(svc: ServiceDef) {
+    setModalError("");
+    if (svc.kind === "api_key" || svc.kind === "connection_string") {
+      setSecretValue("");
+      setSecretModal(svc);
+    } else if (svc.kind === "oauth") {
+      const provider = oauthProviderFor(svc.id)!;
+      if (oauthConfigured.has(provider)) {
+        redirectToOAuth(svc.id);
+      } else {
+        setConfigForm({ clientId: "", clientSecret: "" });
+        setConfigModal({ provider, service: svc.id });
+      }
+    }
   }
 
-  const count = Object.values(connected).filter(Boolean).length;
+  async function redirectToOAuth(service: string) {
+    setBusy(service);
+    try {
+      const res = await authFetch("/api/connections/oauth/start", {
+        method: "POST",
+        body: JSON.stringify({ service }),
+      });
+      const json = await res.json();
+      if (res.ok && json.authorizeUrl) {
+        window.location.assign(json.authorizeUrl);
+      } else {
+        setNotice(json.error ?? "Could not start the connection.");
+        setBusy(null);
+      }
+    } catch {
+      setNotice("Network error. Try again.");
+      setBusy(null);
+    }
+  }
+
+  async function saveSecret(e: React.FormEvent) {
+    e.preventDefault();
+    if (!secretModal) return;
+    setModalError("");
+    setBusy(secretModal.id);
+    try {
+      const res = await authFetch("/api/connections/services", {
+        method: "POST",
+        body: JSON.stringify({ service: secretModal.id, secret: secretValue }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setModalError(json.error ?? "Could not save.");
+      } else {
+        setConnected((s) => new Set(s).add(secretModal.id));
+        setSecretModal(null);
+      }
+    } catch {
+      setModalError("Network error. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!configModal) return;
+    setModalError("");
+    try {
+      const res = await authFetch("/api/connections/oauth-config", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: configModal.provider,
+          clientId: configForm.clientId,
+          clientSecret: configForm.clientSecret,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setModalError(json.error ?? "Could not save.");
+        return;
+      }
+      setOauthConfigured((s) => new Set(s).add(configModal.provider));
+      const service = configModal.service;
+      setConfigModal(null);
+      redirectToOAuth(service);
+    } catch {
+      setModalError("Network error. Try again.");
+    }
+  }
+
+  async function disconnect(service: string) {
+    setBusy(service);
+    try {
+      await authFetch(`/api/connections/services/${service}`, { method: "DELETE" });
+    } catch {
+      // optimistic
+    }
+    setConnected((s) => {
+      const next = new Set(s);
+      next.delete(service);
+      return next;
+    });
+    setBusy(null);
+  }
+
+  const redirectUri =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/api/connections/oauth/callback`
+      : "";
 
   return (
     <div className="px-6 py-6 md:px-8">
+      {/* n8n instances */}
       <section className="mb-10">
         <div className="flex items-center gap-2">
           <Server className="h-5 w-5 text-foreground" />
@@ -192,28 +311,35 @@ export default function ConnectionsPage() {
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight text-foreground font-body">
-            Service credentials
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground font-body">
-            One-click connections — Velocity walks you through each credential
-            so you never hunt for an API key.
-          </p>
-        </div>
-        <span className="rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground font-body">
-          {count} of {SERVICES.length} connected
-        </span>
+      {/* Service credentials */}
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight text-foreground font-body">
+          Service credentials
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground font-body">
+          Securely store the credentials your automations use. Secrets are
+          encrypted before they touch the database.
+        </p>
+        {notice && (
+          <p className="mt-2 text-sm text-foreground font-body">{notice}</p>
+        )}
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {SERVICES.map((s) => {
-          const isConnected = connected[s.name];
-          const isPending = pending === s.name;
+          const isConnected = connected.has(s.id);
+          const isBusy = busy === s.id;
+          const credLabel =
+            s.kind === "oauth"
+              ? "OAuth"
+              : s.kind === "api_key"
+                ? "API key"
+                : s.kind === "connection_string"
+                  ? "Connection string"
+                  : "None";
           return (
             <div
-              key={s.name}
+              key={s.id}
               className="flex flex-col rounded-2xl border border-border bg-card p-5"
             >
               <div className="flex items-center justify-between">
@@ -221,54 +347,169 @@ export default function ConnectionsPage() {
                   {s.name.slice(0, 2)}
                 </span>
                 <span className="text-[0.65rem] uppercase tracking-wide text-muted-foreground font-body">
-                  {s.credential}
+                  {credLabel}
                 </span>
               </div>
               <h3 className="mt-3 text-base font-semibold text-foreground font-body">
                 {s.name}
               </h3>
-              <p className="text-xs text-muted-foreground font-body">
-                {s.category}
-              </p>
+              <p className="text-xs text-muted-foreground font-body">{s.category}</p>
               <p className="mt-2 flex-1 text-xs leading-relaxed text-muted-foreground font-body">
                 {s.guide}
               </p>
 
-              <button
-                onClick={() => connect(s.name)}
-                disabled={isConnected || isPending}
-                className={`mt-4 inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-colors font-body ${
-                  isConnected
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-                }`}
-              >
-                {isConnected ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Connected
-                  </>
-                ) : isPending ? (
-                  <>
+              {s.kind === "none" ? (
+                <span className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-full bg-muted px-4 py-2 text-sm font-medium text-muted-foreground font-body">
+                  No setup needed
+                </span>
+              ) : isConnected ? (
+                <button
+                  onClick={() => disconnect(s.id)}
+                  disabled={isBusy}
+                  className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-60 font-body"
+                >
+                  {isBusy ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Connecting…
-                  </>
-                ) : s.credential === "None" ? (
-                  <>
-                    <ExternalLink className="h-4 w-4" />
-                    Set up
-                  </>
-                ) : (
-                  <>
+                  ) : (
+                    <Check className="h-4 w-4" />
+                  )}
+                  Connected · Disconnect
+                </button>
+              ) : (
+                <button
+                  onClick={() => startConnect(s)}
+                  disabled={isBusy}
+                  className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+                >
+                  {isBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : s.kind === "oauth" ? (
                     <Plug className="h-4 w-4" />
-                    Connect
-                  </>
-                )}
-              </button>
+                  ) : (
+                    <KeyRound className="h-4 w-4" />
+                  )}
+                  Connect
+                </button>
+              )}
             </div>
           );
         })}
       </div>
+
+      {/* Secret modal (api_key / connection_string) */}
+      {secretModal && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+          onClick={() => setSecretModal(null)}
+        >
+          <form
+            onSubmit={saveSecret}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-border bg-card p-5"
+          >
+            <h3 className="text-base font-semibold text-foreground font-body">
+              Connect {secretModal.name}
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground font-body">
+              {secretModal.guide}
+            </p>
+            <input
+              autoFocus
+              type="password"
+              placeholder={secretModal.secretLabel ?? "Secret"}
+              value={secretValue}
+              onChange={(e) => setSecretValue(e.target.value)}
+              className="mt-4 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+            />
+            {modalError && (
+              <p className="mt-2 text-sm text-red-500 font-body">{modalError}</p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSecretModal(null)}
+                className="rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted font-body"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy === secretModal.id}
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+              >
+                {busy === secretModal.id ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* OAuth configure modal (bring-your-own-app) */}
+      {configModal && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+          onClick={() => setConfigModal(null)}
+        >
+          <form
+            onSubmit={saveConfig}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-5"
+          >
+            <h3 className="text-base font-semibold text-foreground font-body">
+              Configure {configModal.provider} OAuth
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground font-body">
+              Register an OAuth app with {configModal.provider} and paste its
+              credentials. Add this exact redirect URI to the app:
+            </p>
+            <code className="mt-2 block break-all rounded-lg border border-border bg-background p-2 text-xs text-foreground font-mono">
+              {redirectUri}
+            </code>
+            <input
+              autoFocus
+              placeholder="Client ID"
+              value={configForm.clientId}
+              onChange={(e) =>
+                setConfigForm((f) => ({ ...f, clientId: e.target.value }))
+              }
+              className="mt-3 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+            />
+            <input
+              type="password"
+              placeholder="Client Secret"
+              value={configForm.clientSecret}
+              onChange={(e) =>
+                setConfigForm((f) => ({ ...f, clientSecret: e.target.value }))
+              }
+              className="mt-2 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+            />
+            {modalError && (
+              <p className="mt-2 text-sm text-red-500 font-body">{modalError}</p>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfigModal(null)}
+                className="rounded-full px-4 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted font-body"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
+              >
+                <Plug className="h-4 w-4" />
+                Save &amp; connect
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
