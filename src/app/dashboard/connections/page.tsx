@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Plug, Loader2, ExternalLink } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Plug, Loader2, ExternalLink, Server, Trash2 } from "lucide-react";
+
+import { getSupabase } from "@/lib/supabase";
 
 type Conn = {
   name: string;
@@ -9,6 +11,19 @@ type Conn = {
   credential: string;
   guide: string;
 };
+
+type N8nConn = { id: string; name: string; base_url: string; status: string };
+
+async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const supabase = getSupabase();
+  const token = supabase
+    ? (await supabase.auth.getSession()).data.session?.access_token
+    : undefined;
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init?.body) headers.set("Content-Type", "application/json");
+  return fetch(path, { ...init, headers });
+}
 
 const SERVICES: Conn[] = [
   { name: "Gmail", category: "Email", credential: "OAuth", guide: "Sign in with Google and grant Velocity read/send access." },
@@ -25,6 +40,56 @@ export default function ConnectionsPage() {
   const [connected, setConnected] = useState<Record<string, boolean>>({});
   const [pending, setPending] = useState<string | null>(null);
 
+  const [instances, setInstances] = useState<N8nConn[]>([]);
+  const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
+  const [saving, setSaving] = useState(false);
+  const [connError, setConnError] = useState("");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await authFetch("/api/connections/n8n");
+        const json = await res.json();
+        if (res.ok) setInstances(json.connections ?? []);
+      } catch {
+        // leave empty
+      }
+    })();
+  }, []);
+
+  async function addInstance(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setConnError("");
+    try {
+      const res = await authFetch("/api/connections/n8n", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setConnError(json.error ?? "Could not connect.");
+      } else {
+        setInstances((list) => [...list, json.connection]);
+        setForm({ name: "", baseUrl: "", apiKey: "" });
+      }
+    } catch {
+      setConnError("Network error. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeInstance(id: string) {
+    try {
+      await authFetch(`/api/connections/n8n/${id}`, { method: "DELETE" });
+    } catch {
+      // optimistic removal regardless
+    }
+    setInstances((list) => list.filter((c) => c.id !== id));
+  }
+
   function connect(name: string) {
     if (connected[name] || pending) return;
     setPending(name);
@@ -38,11 +103,100 @@ export default function ConnectionsPage() {
 
   return (
     <div className="px-6 py-6 md:px-8">
+      <section className="mb-10">
+        <div className="flex items-center gap-2">
+          <Server className="h-5 w-5 text-foreground" />
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground font-body">
+            n8n instances
+          </h1>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground font-body">
+          Connect your n8n (self-hosted or Cloud) to deploy and monitor workflows.
+          Create an API key in n8n under Settings → n8n API.
+        </p>
+
+        <form
+          onSubmit={addInstance}
+          className="mt-4 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-3"
+        >
+          <input
+            placeholder="Label (e.g. Production)"
+            value={form.name}
+            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+            className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+          />
+          <input
+            placeholder="https://your-n8n.example.com"
+            value={form.baseUrl}
+            onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
+            className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+          />
+          <input
+            type="password"
+            placeholder="API key"
+            value={form.apiKey}
+            onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
+            className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring font-body"
+          />
+          <div className="flex items-center gap-3 sm:col-span-3">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plug className="h-4 w-4" />
+              )}
+              {saving ? "Testing…" : "Test & save"}
+            </button>
+            {connError && (
+              <span className="text-sm text-red-500 font-body">{connError}</span>
+            )}
+          </div>
+        </form>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {instances.map((c) => (
+            <div
+              key={c.id}
+              className="flex items-center justify-between rounded-2xl border border-border bg-card p-4"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-foreground font-body">
+                  {c.name}
+                </p>
+                <p className="truncate text-xs text-muted-foreground font-body">
+                  {c.base_url}
+                </p>
+                <span className="mt-1 inline-flex items-center gap-1 text-xs text-emerald-600 font-body">
+                  <Check className="h-3.5 w-3.5" />
+                  {c.status}
+                </span>
+              </div>
+              <button
+                onClick={() => removeInstance(c.id)}
+                title="Remove"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-red-500"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+          {instances.length === 0 && (
+            <p className="text-sm text-muted-foreground font-body">
+              No instances connected yet.
+            </p>
+          )}
+        </div>
+      </section>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground font-body">
-            Connections
-          </h1>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground font-body">
+            Service credentials
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground font-body">
             One-click connections — Velocity walks you through each credential
             so you never hunt for an API key.
@@ -70,9 +224,9 @@ export default function ConnectionsPage() {
                   {s.credential}
                 </span>
               </div>
-              <h2 className="mt-3 text-base font-semibold text-foreground font-body">
+              <h3 className="mt-3 text-base font-semibold text-foreground font-body">
                 {s.name}
-              </h2>
+              </h3>
               <p className="text-xs text-muted-foreground font-body">
                 {s.category}
               </p>
