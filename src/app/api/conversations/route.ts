@@ -11,7 +11,7 @@ export async function GET(req: Request) {
 
   const { data, error } = await auth.db
     .from("conversations")
-    .select("id, title, updated_at")
+    .select("id, title, created_at, updated_at")
     .order("updated_at", { ascending: false });
 
   if (error) {
