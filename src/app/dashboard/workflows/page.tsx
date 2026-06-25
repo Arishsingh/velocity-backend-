@@ -419,8 +419,9 @@ export default function WorkflowsChat() {
         const list: ConversationMeta[] = json.conversations ?? [];
         setConversations(list);
 
-        // If the Workflow Planner handed us a build prompt, start a fresh chat
-        // with it pre-filled in the composer instead of reopening a chat.
+        // If the Workflow Planner handed us a build prompt, open a brand-new
+        // chat and send it (creating a new conversation) instead of reopening
+        // an existing one.
         let prefill: string | null = null;
         try {
           prefill = localStorage.getItem("velocity_prefill_prompt");
@@ -429,8 +430,10 @@ export default function WorkflowsChat() {
           prefill = null;
         }
         if (prefill) {
-          setInput(prefill);
+          setActiveId(null);
           rememberActive(null);
+          setMessages([]);
+          void send(prefill);
           return;
         }
 
@@ -469,6 +472,8 @@ export default function WorkflowsChat() {
         // sidebar stays empty; chat still works
       }
     })();
+    // Runs once on mount; `send` is a stable hoisted function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Move a conversation to the top of the list after a new message.
