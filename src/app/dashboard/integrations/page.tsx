@@ -1,13 +1,242 @@
-import { Boxes } from "lucide-react";
+"use client";
 
-import ComingSoon from "@/components/dashboard/ComingSoon";
+import { useEffect, useState } from "react";
+import {
+  Boxes,
+  Loader2,
+  X,
+  PlayCircle,
+  BookOpen,
+  ExternalLink,
+  Lightbulb,
+  Cpu,
+  ListChecks,
+} from "lucide-react";
 
-export default function Page() {
+type Guide = {
+  use?: string;
+  whatItDoes?: string;
+  steps?: string[];
+  videoQuery?: string;
+  docTopic?: string;
+};
+
+// Common n8n nodes/tools.
+const TOOLS: string[] = [
+  "Webhook",
+  "HTTP Request",
+  "Schedule Trigger",
+  "Gmail",
+  "Google Sheets",
+  "Slack",
+  "Discord",
+  "Telegram",
+  "Airtable",
+  "Notion",
+  "OpenAI",
+  "Code",
+  "IF",
+  "Switch",
+  "Set",
+  "Merge",
+  "Postgres",
+  "Twilio",
+  "HubSpot",
+  "GitHub",
+  "Google Drive",
+  "Split In Batches",
+];
+
+const ytSearch = (q: string) =>
+  `https://www.youtube.com/results?search_query=${encodeURIComponent(`n8n ${q}`)}`;
+const docSearch = (q: string) =>
+  `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
+
+export default function IntegrationsPage() {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [guide, setGuide] = useState<Guide | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function openTool(tool: string) {
+    setSelected(tool);
+    setGuide(null);
+    setError("");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/integration-guide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool }),
+      });
+      const json = await res.json();
+      if (!res.ok) setError(json.error ?? "Could not load the guide.");
+      else setGuide(json);
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function close() {
+    setSelected(null);
+    setGuide(null);
+    setError("");
+  }
+
+  // Close the panel on Escape.
+  useEffect(() => {
+    if (!selected) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") close();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selected]);
+
   return (
-    <ComingSoon
-      title="Integrations"
-      description="Browse the full catalog of integrations and MCP servers."
-      icon={Boxes}
-    />
+    <div className="px-6 py-6 md:px-8">
+      <div className="flex items-center gap-2">
+        <Boxes className="h-5 w-5 text-foreground" />
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground font-body">
+          Integration Guide
+        </h1>
+      </div>
+      <p className="mt-1 text-sm text-muted-foreground font-body">
+        Pick a tool to learn what it does and how to integrate it in n8n, step by
+        step, with a video and the docs.
+      </p>
+
+      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {TOOLS.map((tool) => (
+          <button
+            key={tool}
+            onClick={() => openTool(tool)}
+            className="flex items-center gap-2 rounded-xl border border-border bg-card p-4 text-left text-sm font-medium text-foreground transition-colors hover:border-ring hover:bg-muted font-body"
+          >
+            <Boxes className="h-4 w-4 shrink-0 text-muted-foreground" />
+            {tool}
+          </button>
+        ))}
+      </div>
+
+      {/* Guide panel */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/50"
+          onClick={close}
+        >
+          <div
+            className="h-full w-full max-w-md overflow-y-auto border-l border-border bg-background p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-xl font-semibold tracking-tight text-foreground font-body">
+                {selected}
+              </h2>
+              <button
+                onClick={close}
+                aria-label="Close"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {loading && (
+              <div className="mt-8 flex items-center gap-2 text-sm text-muted-foreground font-body">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading guide…
+              </div>
+            )}
+
+            {error && (
+              <p className="mt-6 text-sm text-red-500 font-body">{error}</p>
+            )}
+
+            {guide && (
+              <div className="mt-6 flex flex-col gap-5">
+                {guide.whatItDoes && (
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      <Cpu className="h-3.5 w-3.5" />
+                      What it does
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-foreground font-body">
+                      {guide.whatItDoes}
+                    </p>
+                  </div>
+                )}
+
+                {guide.use && (
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      <Lightbulb className="h-3.5 w-3.5" />
+                      When to use it
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-foreground font-body">
+                      {guide.use}
+                    </p>
+                  </div>
+                )}
+
+                {guide.steps && guide.steps.length > 0 && (
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      <ListChecks className="h-3.5 w-3.5" />
+                      How to integrate it
+                    </h3>
+                    <ol className="mt-3 flex flex-col gap-2">
+                      {guide.steps.map((s, i) => (
+                        <li key={i} className="flex gap-3">
+                          <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-[0.7rem] font-medium text-foreground font-body">
+                            {i + 1}
+                          </span>
+                          <p className="text-sm leading-relaxed text-foreground font-body">
+                            {s}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 border-t border-border pt-4">
+                  {guide.videoQuery && (
+                    <a
+                      href={ytSearch(guide.videoQuery)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                    >
+                      <span className="flex items-center gap-2">
+                        <PlayCircle className="h-4 w-4 text-muted-foreground" />
+                        Watch a tutorial
+                      </span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    </a>
+                  )}
+                  {guide.docTopic && (
+                    <a
+                      href={docSearch(guide.docTopic)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                    >
+                      <span className="flex items-center gap-2">
+                        <BookOpen className="h-4 w-4 text-muted-foreground" />
+                        Read the n8n docs
+                      </span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
