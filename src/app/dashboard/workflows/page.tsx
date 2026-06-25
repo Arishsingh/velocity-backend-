@@ -419,8 +419,9 @@ export default function WorkflowsChat() {
         const list: ConversationMeta[] = json.conversations ?? [];
         setConversations(list);
 
-        // If the Workflow Planner handed us a build prompt, open a brand-new
-        // chat with it pre-filled in the composer (the user reviews and sends).
+        // If the Workflow Planner handed us a build prompt, create a brand-new
+        // chat (so it shows up in the sidebar) and open it with the prompt
+        // pre-filled in the composer — no model call, the user reviews + sends.
         let prefill: string | null = null;
         try {
           prefill = localStorage.getItem("velocity_prefill_prompt");
@@ -429,10 +430,26 @@ export default function WorkflowsChat() {
           prefill = null;
         }
         if (prefill) {
-          setActiveId(null);
-          rememberActive(null);
           setMessages([]);
           setInput(prefill);
+          try {
+            const cres = await authFetch("/api/conversations", {
+              method: "POST",
+              body: JSON.stringify({ title: prefill.slice(0, 60) }),
+            });
+            const cjson = await cres.json();
+            if (cres.ok && cjson.conversation) {
+              setConversations((cur) => [cjson.conversation, ...cur]);
+              setActiveId(cjson.conversation.id);
+              rememberActive(cjson.conversation.id);
+            } else {
+              setActiveId(null);
+              rememberActive(null);
+            }
+          } catch {
+            setActiveId(null);
+            rememberActive(null);
+          }
           return;
         }
 
