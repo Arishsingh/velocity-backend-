@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Sparkles,
   Loader2,
@@ -8,6 +9,9 @@ import {
   PlayCircle,
   BookOpen,
   ExternalLink,
+  Wand2,
+  Copy,
+  Check,
 } from "lucide-react";
 
 type PlanApproach = {
@@ -22,7 +26,11 @@ type PlanResult = {
   approaches?: PlanApproach[];
   videoQueries?: string[];
   docTopics?: { title?: string; query?: string }[];
+  buildPrompt?: string;
 };
+
+// The workflows chat reads this on mount to pre-fill the composer.
+const PREFILL_KEY = "velocity_prefill_prompt";
 
 // Persist the planner's input + result so they survive navigating away.
 const STORAGE_IDEA = "velocity_planner_idea";
@@ -36,11 +44,29 @@ const docSearch = (q: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
 
 export default function AIAssistantPage() {
+  const router = useRouter();
   const [idea, setIdea] = useState("");
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState("");
   const [plan, setPlan] = useState<PlanResult | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  function copyPrompt(text: string) {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  // Hand the build prompt to the workflows chat and go there.
+  function buildInWorkflows(text: string) {
+    try {
+      localStorage.setItem(PREFILL_KEY, text);
+    } catch {
+      // ignore storage errors
+    }
+    router.push("/dashboard/workflows");
+  }
 
   // Restore a previously saved session. Deferred to a post-mount tick to avoid
   // SSR/hydration mismatch.
@@ -155,6 +181,38 @@ export default function AIAssistantPage() {
                 <p className="text-sm text-foreground font-body">
                   {plan.summary}
                 </p>
+              </div>
+            )}
+
+            {plan.buildPrompt && (
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Prompt to build it
+                  </h3>
+                  <button
+                    onClick={() => copyPrompt(plan.buildPrompt!)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground font-body"
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <p className="mt-3 whitespace-pre-wrap rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground font-body">
+                  {plan.buildPrompt}
+                </p>
+                <button
+                  onClick={() => buildInWorkflows(plan.buildPrompt!)}
+                  className="mt-3 inline-flex w-fit items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
+                >
+                  <Wand2 className="h-4 w-4" />
+                  Build in Workflows
+                </button>
               </div>
             )}
 

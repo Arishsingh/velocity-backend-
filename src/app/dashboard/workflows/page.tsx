@@ -419,6 +419,21 @@ export default function WorkflowsChat() {
         const list: ConversationMeta[] = json.conversations ?? [];
         setConversations(list);
 
+        // If the Workflow Planner handed us a build prompt, start a fresh chat
+        // with it pre-filled in the composer instead of reopening a chat.
+        let prefill: string | null = null;
+        try {
+          prefill = localStorage.getItem("velocity_prefill_prompt");
+          if (prefill) localStorage.removeItem("velocity_prefill_prompt");
+        } catch {
+          prefill = null;
+        }
+        if (prefill) {
+          setInput(prefill);
+          rememberActive(null);
+          return;
+        }
+
         // Re-open the remembered chat, or fall back to the most recent one
         // (the list is ordered newest-first), so a chat is always restored.
         const saved =
