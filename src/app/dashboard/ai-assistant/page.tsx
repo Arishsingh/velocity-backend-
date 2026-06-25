@@ -202,10 +202,8 @@ export default function AIAssistantPage() {
               </div>
             )}
 
-            {/* Two parts: build approaches (left) | resources (right) */}
-            <div className="grid gap-6 lg:grid-cols-2">
-              {/* Left: approaches */}
-              <div className="flex flex-col gap-3">
+            {/* Approaches (full width) */}
+            <div className="flex flex-col gap-3">
                 {plan.approaches && plan.approaches.length > 0 && (
                   <>
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
@@ -283,8 +281,8 @@ export default function AIAssistantPage() {
                 )}
               </div>
 
-              {/* Right: resources (videos & docs) */}
-              <div className="flex flex-col gap-4">
+            {/* Resources: videos & docs side by side */}
+            <div className="grid gap-4 md:grid-cols-2">
                 {plan.videoQueries && plan.videoQueries.length > 0 && (
                   <div className="rounded-xl border border-border bg-card p-4">
                     <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
@@ -330,7 +328,6 @@ export default function AIAssistantPage() {
                     </div>
                   </div>
                 )}
-              </div>
             </div>
           </>
         )}
