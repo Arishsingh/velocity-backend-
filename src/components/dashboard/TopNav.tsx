@@ -15,6 +15,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import ThemeToggle from "@/components/ThemeToggle";
+import NotificationBell from "./NotificationBell";
 
 type NavItem = { label: string; href: string; icon: LucideIcon };
 
@@ -117,6 +118,7 @@ export default function TopNav({
           <Clock className="h-4 w-4 text-neutral-400" />
           {now ? formatNow(now) : ""}
         </span>
+        <NotificationBell variant="bar" />
         <ThemeToggle />
         <button
           onClick={onSignOut}
