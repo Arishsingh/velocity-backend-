@@ -458,19 +458,27 @@ export default function ExecutionsPage() {
   }
 
   // Only load a workflow when one was explicitly opened in the editor (a
-  // one-shot handoff). A plain visit starts with an empty canvas.
+  // one-shot handoff). A plain visit starts with an empty canvas. The ref
+  // guard makes this run exactly once (safe under React StrictMode's
+  // double-invoke, which would otherwise consume the key before loading).
+  const editorLoadedRef = useRef(false);
   useEffect(() => {
+    if (editorLoadedRef.current) return;
     let raw: string | null = null;
     try {
       raw = localStorage.getItem("velocity_editor_workflow");
-      if (raw) localStorage.removeItem("velocity_editor_workflow");
     } catch {
       raw = null;
     }
     if (!raw) return;
+    editorLoadedRef.current = true;
+    try {
+      localStorage.removeItem("velocity_editor_workflow");
+    } catch {
+      // ignore
+    }
     const stored = raw;
-    const id = setTimeout(() => loadWorkflow(stored), 0);
-    return () => clearTimeout(id);
+    setTimeout(() => loadWorkflow(stored), 0);
   }, []);
 
   function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
