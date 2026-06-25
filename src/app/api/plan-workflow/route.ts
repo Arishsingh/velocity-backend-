@@ -24,12 +24,12 @@ Respond with ONLY a JSON object (no markdown fences) of this exact shape:
       "name": "short name for this approach",
       "bestFor": "when someone should pick this approach",
       "steps": ["concrete, ordered build steps that name the actual n8n nodes/services to use"],
-      "tradeoffs": "pros and cons of this approach versus the others"
+      "tradeoffs": "pros and cons of this approach versus the others",
+      "buildPrompt": "a ready-to-paste prompt that would generate THIS specific approach as a workflow"
     }
   ],
   "videoQueries": ["search phrases that would find a good tutorial video for this"],
-  "docTopics": [ { "title": "human-friendly label", "query": "what to look up in the n8n docs" } ],
-  "buildPrompt": "a single, detailed natural-language prompt the user can paste into a workflow builder to generate this automation end to end"
+  "docTopics": [ { "title": "human-friendly label", "query": "what to look up in the n8n docs" } ]
 }
 
 Rules:
@@ -40,10 +40,9 @@ Rules:
   "HTTP Request", "Set", "Code").
 - NEVER invent or output URLs. Only provide search phrases/topics — the app turns
   them into links. 2 to 4 videoQueries, 2 to 5 docTopics.
-- buildPrompt: write it as the user speaking in first person ("Build a workflow
-  that..."), naming the trigger, the services/nodes, and the key logic, in 2 to 5
-  sentences. It should be self-contained and ready to paste, based on the best
-  approach above.
+- buildPrompt (one per approach): write it as the user speaking in first person
+  ("Build a workflow that..."), naming the trigger, the services/nodes, and the
+  key logic of THAT approach, in 2 to 5 sentences. Self-contained and ready to paste.
 - Keep everything practical and specific to n8n.`;
 
 export async function POST(req: Request) {
