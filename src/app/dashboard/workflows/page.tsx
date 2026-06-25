@@ -400,8 +400,12 @@ export default function WorkflowsChat() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  // Which conversation is currently generating (null = none). Per-conversation
+  // so you can switch chats while one is still "Thinking…".
+  const [loadingConvId, setLoadingConvId] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  // Latest active conversation id, for routing an async reply to the right chat.
+  const activeIdRef = useRef<string | null>(null);
   const [error, setError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -424,8 +428,12 @@ export default function WorkflowsChat() {
   }
 
   useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, loading]);
+  }, [messages, loadingConvId]);
 
   // Load the conversation list on mount, then re-open the last-active chat so
   // it survives a reload / hot reload.
@@ -533,7 +541,7 @@ export default function WorkflowsChat() {
   }
 
   async function selectConversation(id: string) {
-    if (id === activeId || loading) return;
+    if (id === activeId) return;
     setActiveId(id);
     rememberActive(id);
     setInput(loadDraft(id));
@@ -573,7 +581,8 @@ export default function WorkflowsChat() {
 
   async function send(text: string) {
     const content = text.trim();
-    if (!content || loading) return;
+    // Block only a double-send within the SAME active chat; other chats stay usable.
+    if (!content || (loadingConvId !== null && loadingConvId === activeId)) return;
 
     // Create a conversation on the first message of a new chat.
     let convId = activeId;
@@ -603,7 +612,7 @@ export default function WorkflowsChat() {
     saveDraft(convId, "");
     resetComposerHeight();
     setError("");
-    setLoading(true);
+    setLoadingConvId(convId);
 
     try {
       const res = await authFetch("/api/chat", {
@@ -611,8 +620,12 @@ export default function WorkflowsChat() {
         body: JSON.stringify({ conversationId: convId, content }),
       });
       const json = await res.json();
+      // Only touch the visible messages/error if the user is still on this chat
+      // (they may have switched away while it was generating — the reply is
+      // persisted server-side and will reappear when they return).
+      const stillViewing = activeIdRef.current === convId;
       if (!res.ok) {
-        setError(json.error ?? "Something went wrong.");
+        if (stillViewing) setError(json.error ?? "Something went wrong.");
       } else {
         bumpConversation(convId);
         const reply: string = json.reply ?? "";
@@ -625,14 +638,19 @@ export default function WorkflowsChat() {
             // ignore storage errors
           }
         }
-        setMessages((m) => [...m, { role: "assistant", content: reply }]);
+        if (stillViewing) {
+          setMessages((m) => [...m, { role: "assistant", content: reply }]);
+        }
       }
     } catch {
-      setError("Network error. Try again.");
+      if (activeIdRef.current === convId) setError("Network error. Try again.");
     } finally {
-      setLoading(false);
+      setLoadingConvId((cur) => (cur === convId ? null : cur));
     }
   }
+
+  // Is the currently-viewed chat generating?
+  const activeLoading = loadingConvId !== null && loadingConvId === activeId;
 
   const Composer = (
     <div className="flex items-end gap-1 rounded-3xl border border-border bg-card px-2 py-1.5 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
@@ -680,10 +698,10 @@ export default function WorkflowsChat() {
       </button>
       <button
         onClick={() => send(input)}
-        disabled={loading || !input.trim()}
+        disabled={activeLoading || !input.trim()}
         className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90 disabled:opacity-40"
       >
-        {loading ? (
+        {activeLoading ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <ArrowUp className="h-4 w-4" />
@@ -727,7 +745,7 @@ export default function WorkflowsChat() {
                 )}
               </div>
             ))}
-            {loading && (
+            {activeLoading && (
               <div className="flex justify-start">
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground font-body">
                   <Loader2 className="h-4 w-4 animate-spin" />
