@@ -2,7 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Sparkles, Wand2, Bug, Plug, Copy, Download, Loader2 } from "lucide-react";
+import {
+  Sparkles,
+  Wand2,
+  Bug,
+  Plug,
+  Copy,
+  Download,
+  Loader2,
+  Route,
+  PlayCircle,
+  BookOpen,
+  ExternalLink,
+} from "lucide-react";
 
 type WorkflowResult = {
   name?: string;
@@ -14,7 +26,28 @@ type WorkflowResult = {
 
 type ErrorResult = { cause?: string; fix?: string; patch?: string | null };
 
-type Tab = "generate" | "explain";
+type PlanApproach = {
+  name?: string;
+  bestFor?: string;
+  steps?: string[];
+  tradeoffs?: string;
+};
+
+type PlanResult = {
+  summary?: string;
+  approaches?: PlanApproach[];
+  videoQueries?: string[];
+  docTopics?: { title?: string; query?: string }[];
+};
+
+type Tab = "generate" | "plan" | "explain";
+
+// Build guaranteed-working reference links from the model's search phrases
+// (we never let the model emit raw URLs — those would be hallucinated).
+const ytSearch = (q: string) =>
+  `https://www.youtube.com/results?search_query=${encodeURIComponent(`n8n ${q}`)}`;
+const docSearch = (q: string) =>
+  `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
 
 export default function AIAssistantPage() {
   const [tab, setTab] = useState<Tab>("generate");
@@ -28,6 +61,32 @@ export default function AIAssistantPage() {
   const [expLoading, setExpLoading] = useState(false);
   const [expError, setExpError] = useState("");
   const [explanation, setExplanation] = useState<ErrorResult | null>(null);
+
+  const [idea, setIdea] = useState("");
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planError, setPlanError] = useState("");
+  const [plan, setPlan] = useState<PlanResult | null>(null);
+
+  async function makePlan() {
+    if (!idea.trim() || planLoading) return;
+    setPlanLoading(true);
+    setPlanError("");
+    setPlan(null);
+    try {
+      const res = await fetch("/api/plan-workflow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: idea }),
+      });
+      const json = await res.json();
+      if (!res.ok) setPlanError(json.error ?? "Planning failed.");
+      else setPlan(json);
+    } catch {
+      setPlanError("Network error. Try again.");
+    } finally {
+      setPlanLoading(false);
+    }
+  }
 
   async function generate() {
     if (!prompt.trim() || genLoading) return;
@@ -115,6 +174,17 @@ export default function AIAssistantPage() {
         >
           <Wand2 className="h-4 w-4" />
           Generate workflow
+        </button>
+        <button
+          onClick={() => setTab("plan")}
+          className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors font-body ${
+            tab === "plan"
+              ? "bg-muted text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Route className="h-4 w-4" />
+          Plan it
         </button>
         <button
           onClick={() => setTab("explain")}
@@ -259,6 +329,144 @@ export default function AIAssistantPage() {
                     <pre className="mt-3 max-h-80 overflow-auto rounded-lg bg-neutral-950 p-3 text-xs leading-relaxed text-neutral-200 font-mono">
                       {workflowJson}
                     </pre>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      ) : tab === "plan" ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="flex flex-col gap-3">
+            <textarea
+              value={idea}
+              onChange={(e) => setIdea(e.target.value)}
+              placeholder="Describe the workflow you want to build. e.g. Every morning, pull new rows from a Google Sheet, summarize them with AI, and send the summary to my team on Slack."
+              rows={8}
+              className="w-full resize-none rounded-xl border border-border bg-card p-4 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
+            />
+            <button
+              onClick={makePlan}
+              disabled={planLoading}
+              className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+            >
+              {planLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Route className="h-4 w-4" />
+              )}
+              {planLoading ? "Planning…" : "Plan my workflow"}
+            </button>
+            {planError && (
+              <p className="text-sm text-red-500 font-body">{planError}</p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-4">
+            {!plan && !planLoading && (
+              <div className="grid flex-1 place-items-center rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground font-body">
+                Build steps, different approaches, and videos & docs to learn
+                from will appear here.
+              </div>
+            )}
+
+            {plan && (
+              <>
+                {plan.summary && (
+                  <div className="rounded-xl border border-border bg-card p-4">
+                    <p className="text-sm text-foreground font-body">
+                      {plan.summary}
+                    </p>
+                  </div>
+                )}
+
+                {plan.approaches && plan.approaches.length > 0 && (
+                  <div className="flex flex-col gap-3">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      Approaches
+                    </h3>
+                    {plan.approaches.map((a, i) => (
+                      <div
+                        key={i}
+                        className="rounded-xl border border-border bg-card p-4"
+                      >
+                        <div className="flex items-baseline justify-between gap-3">
+                          <p className="text-sm font-semibold text-foreground font-body">
+                            {a.name ?? `Approach ${i + 1}`}
+                          </p>
+                          {a.bestFor && (
+                            <span className="shrink-0 text-xs text-muted-foreground font-body">
+                              {a.bestFor}
+                            </span>
+                          )}
+                        </div>
+                        {a.steps && a.steps.length > 0 && (
+                          <ol className="mt-3 flex flex-col gap-2">
+                            {a.steps.map((s, j) => (
+                              <li key={j} className="flex gap-3">
+                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-[0.7rem] font-medium text-foreground font-body">
+                                  {j + 1}
+                                </span>
+                                <p className="text-sm text-foreground font-body">
+                                  {s}
+                                </p>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                        {a.tradeoffs && (
+                          <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground font-body">
+                            {a.tradeoffs}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {plan.videoQueries && plan.videoQueries.length > 0 && (
+                  <div className="rounded-xl border border-border bg-card p-4">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      <PlayCircle className="h-3.5 w-3.5" />
+                      Videos to watch
+                    </h3>
+                    <div className="mt-3 flex flex-col gap-2">
+                      {plan.videoQueries.map((q, i) => (
+                        <a
+                          key={i}
+                          href={ytSearch(q)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                        >
+                          <span>{q}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {plan.docTopics && plan.docTopics.length > 0 && (
+                  <div className="rounded-xl border border-border bg-card p-4">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      Docs to read
+                    </h3>
+                    <div className="mt-3 flex flex-col gap-2">
+                      {plan.docTopics.map((d, i) => (
+                        <a
+                          key={i}
+                          href={docSearch(d.query ?? d.title ?? "")}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                        >
+                          <span>{d.title ?? d.query}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        </a>
+                      ))}
+                    </div>
                   </div>
                 )}
               </>
