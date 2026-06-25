@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
+import { extractWorkflowJson } from "@/lib/extractWorkflow";
 
 type Severity = "error" | "warning";
 type Status = "error" | "warning" | "healthy";
@@ -69,26 +70,6 @@ async function authFetch(path: string): Promise<Response> {
   return fetch(path, { headers });
 }
 
-// Pull the most recent workflow JSON out of a conversation's assistant
-// messages (workflows are emitted as fenced ``` code blocks).
-function extractWorkflowJson(
-  messages: { role: string; content: string }[],
-): string | null {
-  const fence = /```(?:\w*)\n?([\s\S]*?)```/g;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role !== "assistant") continue;
-    let match: RegExpExecArray | null;
-    let found: string | null = null;
-    fence.lastIndex = 0;
-    while ((match = fence.exec(m.content))) {
-      const code = match[1].trim();
-      if (/^[[{]/.test(code)) found = code; // keep the last JSON-ish block
-    }
-    if (found) return found;
-  }
-  return null;
-}
 
 export default function MonitoringPage() {
   const [workflow, setWorkflow] = useState("");

@@ -35,6 +35,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
+import { extractWorkflowJson } from "@/lib/extractWorkflow";
 
 // Attaches the Supabase access token so /api/conversations can identify the user.
 async function authFetch(path: string): Promise<Response> {
@@ -45,26 +46,6 @@ async function authFetch(path: string): Promise<Response> {
   const headers = new Headers();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   return fetch(path, { headers });
-}
-
-// Pull the most recent workflow JSON out of a conversation's assistant messages.
-function extractWorkflowJson(
-  messages: { role: string; content: string }[],
-): string | null {
-  const fence = /```(?:\w*)\n?([\s\S]*?)```/g;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role !== "assistant") continue;
-    let match: RegExpExecArray | null;
-    let found: string | null = null;
-    fence.lastIndex = 0;
-    while ((match = fence.exec(m.content))) {
-      const code = match[1].trim();
-      if (/^[[{]/.test(code)) found = code;
-    }
-    if (found) return found;
-  }
-  return null;
 }
 
 type N8nNode = {
