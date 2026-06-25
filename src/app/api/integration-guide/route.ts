@@ -10,6 +10,44 @@ function extractJson(s: string): string {
   return a !== -1 && b !== -1 ? fenced.slice(a, b + 1) : fenced;
 }
 
+// Best-effort repair of a truncated JSON object: close an unterminated string
+// and any open brackets so a cut-off response can still be parsed.
+function repairJson(s: string): string {
+  let str = s;
+  let inStr = false;
+  let esc = false;
+  const stack: string[] = [];
+  for (const ch of str) {
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{") stack.push("}");
+    else if (ch === "[") stack.push("]");
+    else if (ch === "}" || ch === "]") stack.pop();
+  }
+  if (inStr) str += '"';
+  str = str.replace(/,\s*$/, "");
+  while (stack.length) str += stack.pop();
+  return str;
+}
+
+function parseGuide(text: string): Record<string, unknown> | null {
+  const cleaned = extractJson(text);
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    try {
+      return JSON.parse(repairJson(cleaned));
+    } catch {
+      return null;
+    }
+  }
+}
+
 export const maxDuration = 60;
 
 const SYSTEM = `You are Velocity's n8n integration guide. The user names an n8n node/tool
@@ -54,13 +92,11 @@ export async function POST(req: Request) {
     const text = await geminiJson({
       system: SYSTEM,
       user: `n8n node/tool: ${tool}`,
-      maxTokens: 4000,
+      maxTokens: 8000,
     });
 
-    let data;
-    try {
-      data = JSON.parse(extractJson(text));
-    } catch {
+    const data = parseGuide(text);
+    if (!data) {
       return NextResponse.json(
         { error: "The model returned an unexpected format. Try again." },
         { status: 502 }
