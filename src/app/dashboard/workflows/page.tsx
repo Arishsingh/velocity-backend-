@@ -43,6 +43,25 @@ function rememberActive(id: string | null) {
   }
 }
 
+// Per-conversation composer drafts, so unsent text survives leaving the page.
+const DRAFT_PREFIX = "velocity_draft_";
+function loadDraft(id: string | null): string {
+  try {
+    return localStorage.getItem(DRAFT_PREFIX + (id ?? "new")) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(id: string | null, text: string) {
+  try {
+    const key = DRAFT_PREFIX + (id ?? "new");
+    if (text) localStorage.setItem(key, text);
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // Attaches the Supabase access token so the API routes can identify the user.
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   const supabase = getSupabase();
@@ -442,13 +461,16 @@ export default function WorkflowsChat() {
               setConversations((cur) => [cjson.conversation, ...cur]);
               setActiveId(cjson.conversation.id);
               rememberActive(cjson.conversation.id);
+              saveDraft(cjson.conversation.id, prefill);
             } else {
               setActiveId(null);
               rememberActive(null);
+              saveDraft(null, prefill);
             }
           } catch {
             setActiveId(null);
             rememberActive(null);
+            saveDraft(null, prefill);
           }
           return;
         }
@@ -474,6 +496,7 @@ export default function WorkflowsChat() {
               );
               setActiveId(target);
               rememberActive(target);
+              setInput(loadDraft(target));
             } else {
               rememberActive(null);
             }
@@ -506,12 +529,14 @@ export default function WorkflowsChat() {
     setMessages([]);
     setError("");
     setInput("");
+    saveDraft(null, "");
   }
 
   async function selectConversation(id: string) {
     if (id === activeId || loading) return;
     setActiveId(id);
     rememberActive(id);
+    setInput(loadDraft(id));
     setError("");
     setLoadingHistory(true);
     try {
@@ -575,6 +600,7 @@ export default function WorkflowsChat() {
 
     setMessages((m) => [...m, { role: "user", content }]);
     setInput("");
+    saveDraft(convId, "");
     resetComposerHeight();
     setError("");
     setLoading(true);
@@ -630,6 +656,7 @@ export default function WorkflowsChat() {
         value={input}
         onChange={(e) => {
           setInput(e.target.value);
+          saveDraft(activeId, e.target.value);
           e.target.style.height = "auto";
           e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
         }}
