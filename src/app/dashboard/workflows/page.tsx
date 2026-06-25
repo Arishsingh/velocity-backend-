@@ -32,7 +32,9 @@ type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
 type ConversationMeta = { id: string; title: string; updated_at: string };
 
 // Remembers the last-open conversation so it survives a reload / hot reload.
+// A special sentinel marks "the user was composing a brand-new chat".
 const ACTIVE_KEY = "velocity_active_conversation";
+const NEW_CHAT = "__new__";
 
 function rememberActive(id: string | null) {
   try {
@@ -483,10 +485,20 @@ export default function WorkflowsChat() {
           return;
         }
 
-        // Re-open the remembered chat, or fall back to the most recent one
-        // (the list is ordered newest-first), so a chat is always restored.
         const saved =
           typeof window !== "undefined" ? localStorage.getItem(ACTIVE_KEY) : null;
+
+        // The user was on a brand-new (unsent) chat — restore that view and its
+        // draft instead of jumping into an old conversation.
+        if (saved === NEW_CHAT) {
+          setActiveId(null);
+          setMessages([]);
+          setInput(loadDraft(null));
+          return;
+        }
+
+        // Re-open the remembered chat, or fall back to the most recent one
+        // (the list is ordered newest-first), so a chat is always restored.
         const target =
           saved && list.some((c) => c.id === saved) ? saved : list[0]?.id ?? null;
 
@@ -533,7 +545,11 @@ export default function WorkflowsChat() {
 
   function newChat() {
     setActiveId(null);
-    rememberActive(null);
+    try {
+      localStorage.setItem(ACTIVE_KEY, NEW_CHAT);
+    } catch {
+      // ignore storage errors
+    }
     setMessages([]);
     setError("");
     setInput("");
@@ -675,6 +691,15 @@ export default function WorkflowsChat() {
         onChange={(e) => {
           setInput(e.target.value);
           saveDraft(activeId, e.target.value);
+          // Typing in the welcome view (no conversation yet) marks a new chat
+          // so navigating away and back restores it instead of an old chat.
+          if (!activeId) {
+            try {
+              localStorage.setItem(ACTIVE_KEY, NEW_CHAT);
+            } catch {
+              // ignore storage errors
+            }
+          }
           e.target.style.height = "auto";
           e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
         }}
