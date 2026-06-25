@@ -63,7 +63,7 @@ export default function AIAssistantPage() {
       <div className="flex items-center gap-2">
         <Sparkles className="h-5 w-5 text-accent" />
         <h1 className="text-2xl font-semibold tracking-tight text-foreground font-body">
-          AI Assistant
+          Workflow Planner
         </h1>
       </div>
       <p className="mt-1 text-sm text-muted-foreground font-body">

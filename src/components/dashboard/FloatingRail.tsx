@@ -21,11 +21,11 @@ type RailItem = {
 export default function FloatingRail() {
   const items: RailItem[] = [
     { label: "Dashboard", icon: LayoutGrid, href: "/dashboard" },
+    { label: "Workflow Planner", icon: Sparkles, href: "/dashboard/ai-assistant" },
     { label: "Workflows", icon: Share2, href: "/dashboard/workflows" },
     { label: "Executions", icon: Play, href: "/dashboard/executions" },
     { label: "Templates", icon: LayoutTemplate, href: "/dashboard/templates" },
     { label: "Monitoring", icon: Activity, href: "/dashboard/monitoring" },
-    { label: "AI Assistant", icon: Sparkles, href: "/dashboard/ai-assistant" },
     { label: "Integrations", icon: Globe, href: "/dashboard/integrations" },
   ];
 
