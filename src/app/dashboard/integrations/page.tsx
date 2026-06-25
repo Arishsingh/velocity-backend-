@@ -221,6 +221,19 @@ export default function IntegrationsPage() {
     setSelected(tool);
     setGuide(null);
     setError("");
+
+    // Serve a cached guide if we've fetched this node before, so we never
+    // re-call the AI for the same node (saves API quota).
+    try {
+      const cached = localStorage.getItem(`velocity_guide_${tool}`);
+      if (cached) {
+        setGuide(JSON.parse(cached));
+        return;
+      }
+    } catch {
+      // ignore cache read errors
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/integration-guide", {
@@ -229,8 +242,16 @@ export default function IntegrationsPage() {
         body: JSON.stringify({ tool }),
       });
       const json = await res.json();
-      if (!res.ok) setError(json.error ?? "Could not load the guide.");
-      else setGuide(json);
+      if (!res.ok) {
+        setError(json.error ?? "Could not load the guide.");
+      } else {
+        setGuide(json);
+        try {
+          localStorage.setItem(`velocity_guide_${tool}`, JSON.stringify(json));
+        } catch {
+          // ignore cache write errors
+        }
+      }
     } catch {
       setError("Network error. Try again.");
     } finally {
@@ -318,6 +339,20 @@ export default function IntegrationsPage() {
               <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </a>
 
+            {/* Tutorial video — also independent of the AI guide. */}
+            <a
+              href={ytSearch(guide?.videoQuery ?? `${selected} node`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
+            >
+              <span className="flex items-center gap-2">
+                <PlayCircle className="h-4 w-4 text-muted-foreground" />
+                Watch a tutorial
+              </span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </a>
+
             {loading && (
               <div className="mt-8 flex items-center gap-2 text-sm text-muted-foreground font-body">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -375,23 +410,6 @@ export default function IntegrationsPage() {
                     </ol>
                   </div>
                 )}
-
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  {guide.videoQuery && (
-                    <a
-                      href={ytSearch(guide.videoQuery)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
-                    >
-                      <span className="flex items-center gap-2">
-                        <PlayCircle className="h-4 w-4 text-muted-foreground" />
-                        Watch a tutorial
-                      </span>
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    </a>
-                  )}
-                </div>
               </div>
             )}
           </div>
