@@ -11,6 +11,9 @@ import {
   CalendarClock,
   MessageSquare,
   Loader2,
+  Sparkles,
+  Boxes,
+  ArrowRight,
 } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
@@ -241,33 +244,63 @@ export default function DashboardPage() {
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* Creation trend */}
             <div className="rounded-2xl border border-black/5 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:border-white/10 dark:bg-neutral-900 lg:col-span-2">
-              <h2 className="text-base font-semibold text-foreground font-body">
-                Workflows created
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground font-body">{range}</p>
+              <div className="flex items-baseline justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground font-body">
+                    Workflows created
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground font-body">
+                    {range}
+                  </p>
+                </div>
+                <span className="text-sm font-medium text-muted-foreground font-body">
+                  {stats.newInRange} created
+                </span>
+              </div>
+
               {stats.total === 0 ? (
                 <p className="mt-10 text-center text-sm text-muted-foreground font-body">
                   No workflows yet. Build one in the Workflow Planner or Workflows
                   chat.
                 </p>
               ) : (
-                <div className="mt-6 flex h-48 items-end gap-1">
-                  {trend.map((b, i) => (
-                    <div
-                      key={i}
-                      className="group flex flex-1 flex-col items-center justify-end gap-1"
-                      title={`${b.label}: ${b.count}`}
-                    >
-                      <span className="text-[0.6rem] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 font-body">
-                        {b.count}
-                      </span>
-                      <div
-                        className="w-full rounded-t bg-sky-400/80 dark:bg-sky-500/70"
-                        style={{ height: `${(b.count / maxCount) * 100}%` }}
-                      />
+                <>
+                  <div className="relative mt-6 h-48">
+                    {/* gridlines */}
+                    <div className="absolute inset-0 flex flex-col justify-between">
+                      {[0, 1, 2, 3].map((i) => (
+                        <div key={i} className="border-t border-border/50" />
+                      ))}
                     </div>
-                  ))}
-                </div>
+                    <span className="absolute -top-1.5 left-0 text-[0.6rem] text-muted-foreground font-body">
+                      {maxCount}
+                    </span>
+                    {/* bars */}
+                    <div className="relative flex h-full items-end gap-1">
+                      {trend.map((b, i) => (
+                        <div
+                          key={i}
+                          className="group relative flex h-full flex-1 items-end"
+                          title={`${b.label}: ${b.count}`}
+                        >
+                          <div className="absolute inset-0 rounded bg-muted/40 opacity-0 transition-opacity group-hover:opacity-100" />
+                          <div
+                            className="relative w-full rounded-t bg-sky-400/80 transition-all dark:bg-sky-500/70"
+                            style={{
+                              height: `${(b.count / maxCount) * 100}%`,
+                              minHeight: b.count > 0 ? "6px" : "0",
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex justify-between text-[0.65rem] text-muted-foreground font-body">
+                    <span>{trend[0]?.label}</span>
+                    <span>{trend[Math.floor(trend.length / 2)]?.label}</span>
+                    <span>{trend[trend.length - 1]?.label}</span>
+                  </div>
+                </>
               )}
             </div>
 
@@ -304,6 +337,60 @@ export default function DashboardPage() {
                   ))}
                 </ul>
               )}
+            </div>
+          </div>
+
+          {/* Quick actions */}
+          <div className="mt-6">
+            <h2 className="text-base font-semibold text-foreground font-body">
+              Quick actions
+            </h2>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  label: "Build a workflow",
+                  desc: "Generate it in the chat",
+                  icon: MessageSquare,
+                  href: "/dashboard/workflows",
+                },
+                {
+                  label: "Plan a workflow",
+                  desc: "Approaches, steps, docs",
+                  icon: Sparkles,
+                  href: "/dashboard/ai-assistant",
+                },
+                {
+                  label: "Browse integrations",
+                  desc: "Learn any n8n node",
+                  icon: Boxes,
+                  href: "/dashboard/integrations",
+                },
+                {
+                  label: "Monitor a workflow",
+                  desc: "Find what broke & why",
+                  icon: Activity,
+                  href: "/dashboard/monitoring",
+                },
+              ].map((a) => (
+                <button
+                  key={a.label}
+                  onClick={() => router.push(a.href)}
+                  className="group flex items-center gap-3 rounded-2xl border border-black/5 bg-white p-4 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors hover:bg-neutral-50 dark:border-white/10 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-700 dark:bg-neutral-800 dark:text-neutral-300">
+                    <a.icon className="h-5 w-5" strokeWidth={2} />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-sm font-medium text-foreground font-body">
+                      {a.label}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground font-body">
+                      {a.desc}
+                    </span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                </button>
+              ))}
             </div>
           </div>
         </>
