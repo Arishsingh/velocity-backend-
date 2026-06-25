@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Sparkles,
   Loader2,
@@ -44,6 +45,7 @@ const docSearch = (q: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
 
 export default function AIAssistantPage() {
+  const router = useRouter();
   const [idea, setIdea] = useState("");
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState("");
@@ -63,15 +65,15 @@ export default function AIAssistantPage() {
     setPlanError("");
   }
 
-  // Hand the build prompt to a NEW browser tab so the current chat/page is
-  // left untouched; the new tab opens a fresh chat with the prompt pre-filled.
+  // Hand the build prompt to the Workflows (chats) section in the same tab;
+  // it opens a fresh chat with the prompt pre-filled.
   function buildInWorkflows(text: string) {
     try {
       localStorage.setItem(PREFILL_KEY, text);
     } catch {
       // ignore storage errors
     }
-    window.open("/dashboard/workflows", "_blank", "noopener");
+    router.push("/dashboard/workflows");
   }
 
   // Restore a previously saved session. Deferred to a post-mount tick to avoid
