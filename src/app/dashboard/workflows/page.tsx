@@ -64,6 +64,25 @@ function saveDraft(id: string | null, text: string) {
   }
 }
 
+// Cache a conversation's messages so they show instantly on return, even
+// before (or if) the server refetch completes.
+const MSG_PREFIX = "velocity_msgs_";
+function loadMsgCache(id: string): Msg[] | null {
+  try {
+    const raw = localStorage.getItem(MSG_PREFIX + id);
+    return raw ? (JSON.parse(raw) as Msg[]) : null;
+  } catch {
+    return null;
+  }
+}
+function saveMsgCache(id: string, msgs: Msg[]) {
+  try {
+    localStorage.setItem(MSG_PREFIX + id, JSON.stringify(msgs));
+  } catch {
+    // ignore storage errors (quota, etc.)
+  }
+}
+
 // Attaches the Supabase access token so the API routes can identify the user.
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   const supabase = getSupabase();
@@ -433,6 +452,11 @@ export default function WorkflowsChat() {
     activeIdRef.current = activeId;
   }, [activeId]);
 
+  // Cache the current chat's messages so they survive navigation.
+  useEffect(() => {
+    if (activeId && messages.length > 0) saveMsgCache(activeId, messages);
+  }, [activeId, messages]);
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loadingConvId]);
@@ -503,7 +527,13 @@ export default function WorkflowsChat() {
           saved && list.some((c) => c.id === saved) ? saved : list[0]?.id ?? null;
 
         if (target) {
-          setLoadingHistory(true);
+          // Show cached messages instantly so nothing looks "lost" on return.
+          const cached = loadMsgCache(target);
+          if (cached) setMessages(cached);
+          setActiveId(target);
+          rememberActive(target);
+          setInput(loadDraft(target));
+          setLoadingHistory(!cached);
           try {
             const r = await authFetch(`/api/conversations/${target}`);
             const j = await r.json();
@@ -514,11 +544,6 @@ export default function WorkflowsChat() {
                   content: m.content,
                 })),
               );
-              setActiveId(target);
-              rememberActive(target);
-              setInput(loadDraft(target));
-            } else {
-              rememberActive(null);
             }
           } finally {
             // Always clear the spinner, even if the restore request throws
@@ -562,7 +587,11 @@ export default function WorkflowsChat() {
     rememberActive(id);
     setInput(loadDraft(id));
     setError("");
-    setLoadingHistory(true);
+    // Show cached messages immediately, then reconcile with the server.
+    const cached = loadMsgCache(id);
+    if (cached) setMessages(cached);
+    else setMessages([]);
+    setLoadingHistory(!cached);
     try {
       const res = await authFetch(`/api/conversations/${id}`);
       const json = await res.json();
@@ -573,12 +602,12 @@ export default function WorkflowsChat() {
             content: m.content,
           })),
         );
-      } else {
+      } else if (!cached) {
         setError(json.error ?? "Could not load this chat.");
         setMessages([]);
       }
     } catch {
-      setError("Network error. Try again.");
+      if (!cached) setError("Network error. Try again.");
     } finally {
       setLoadingHistory(false);
     }
