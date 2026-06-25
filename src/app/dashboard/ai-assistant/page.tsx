@@ -336,13 +336,14 @@ export default function AIAssistantPage() {
           </div>
         </div>
       ) : tab === "plan" ? (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div className="mt-6 flex flex-col gap-6">
+          {/* Input (full width) */}
           <div className="flex flex-col gap-3">
             <textarea
               value={idea}
               onChange={(e) => setIdea(e.target.value)}
               placeholder="Describe the workflow you want to build. e.g. Every morning, pull new rows from a Google Sheet, summarize them with AI, and send the summary to my team on Slack."
-              rows={8}
+              rows={3}
               className="w-full resize-none rounded-xl border border-border bg-card p-4 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
             />
             <button
@@ -362,116 +363,123 @@ export default function AIAssistantPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-4">
-            {!plan && !planLoading && (
-              <div className="grid flex-1 place-items-center rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground font-body">
-                Build steps, different approaches, and videos & docs to learn
-                from will appear here.
-              </div>
-            )}
+          {!plan && !planLoading && (
+            <div className="grid place-items-center rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground font-body">
+              Build steps, different approaches, and videos & docs to learn
+              from will appear here.
+            </div>
+          )}
 
-            {plan && (
-              <>
-                {plan.summary && (
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <p className="text-sm text-foreground font-body">
-                      {plan.summary}
-                    </p>
-                  </div>
-                )}
+          {plan && (
+            <>
+              {plan.summary && (
+                <div className="rounded-xl border border-border bg-card p-4">
+                  <p className="text-sm text-foreground font-body">
+                    {plan.summary}
+                  </p>
+                </div>
+              )}
 
-                {plan.approaches && plan.approaches.length > 0 && (
-                  <div className="flex flex-col gap-3">
-                    <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
-                      Approaches
-                    </h3>
-                    {plan.approaches.map((a, i) => (
-                      <div
-                        key={i}
-                        className="rounded-xl border border-border bg-card p-4"
-                      >
-                        <div className="flex items-baseline justify-between gap-3">
-                          <p className="text-sm font-semibold text-foreground font-body">
-                            {a.name ?? `Approach ${i + 1}`}
-                          </p>
-                          {a.bestFor && (
-                            <span className="shrink-0 text-xs text-muted-foreground font-body">
-                              {a.bestFor}
-                            </span>
+              {/* Two parts: build approaches (left) | resources (right) */}
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Left: approaches */}
+                <div className="flex flex-col gap-3">
+                  {plan.approaches && plan.approaches.length > 0 && (
+                    <>
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                        Approaches
+                      </h3>
+                      {plan.approaches.map((a, i) => (
+                        <div
+                          key={i}
+                          className="rounded-xl border border-border bg-card p-4"
+                        >
+                          <div className="flex items-baseline justify-between gap-3">
+                            <p className="text-sm font-semibold text-foreground font-body">
+                              {a.name ?? `Approach ${i + 1}`}
+                            </p>
+                            {a.bestFor && (
+                              <span className="shrink-0 text-xs text-muted-foreground font-body">
+                                {a.bestFor}
+                              </span>
+                            )}
+                          </div>
+                          {a.steps && a.steps.length > 0 && (
+                            <ol className="mt-3 flex flex-col gap-2">
+                              {a.steps.map((s, j) => (
+                                <li key={j} className="flex gap-3">
+                                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-[0.7rem] font-medium text-foreground font-body">
+                                    {j + 1}
+                                  </span>
+                                  <p className="text-sm text-foreground font-body">
+                                    {s}
+                                  </p>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {a.tradeoffs && (
+                            <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground font-body">
+                              {a.tradeoffs}
+                            </p>
                           )}
                         </div>
-                        {a.steps && a.steps.length > 0 && (
-                          <ol className="mt-3 flex flex-col gap-2">
-                            {a.steps.map((s, j) => (
-                              <li key={j} className="flex gap-3">
-                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-muted text-[0.7rem] font-medium text-foreground font-body">
-                                  {j + 1}
-                                </span>
-                                <p className="text-sm text-foreground font-body">
-                                  {s}
-                                </p>
-                              </li>
-                            ))}
-                          </ol>
-                        )}
-                        {a.tradeoffs && (
-                          <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground font-body">
-                            {a.tradeoffs}
-                          </p>
-                        )}
+                      ))}
+                    </>
+                  )}
+                </div>
+
+                {/* Right: resources (videos & docs) */}
+                <div className="flex flex-col gap-4">
+                  {plan.videoQueries && plan.videoQueries.length > 0 && (
+                    <div className="rounded-xl border border-border bg-card p-4">
+                      <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                        <PlayCircle className="h-3.5 w-3.5" />
+                        Videos to watch
+                      </h3>
+                      <div className="mt-3 flex flex-col gap-2">
+                        {plan.videoQueries.map((q, i) => (
+                          <a
+                            key={i}
+                            href={ytSearch(q)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                          >
+                            <span>{q}</span>
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          </a>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {plan.videoQueries && plan.videoQueries.length > 0 && (
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
-                      <PlayCircle className="h-3.5 w-3.5" />
-                      Videos to watch
-                    </h3>
-                    <div className="mt-3 flex flex-col gap-2">
-                      {plan.videoQueries.map((q, i) => (
-                        <a
-                          key={i}
-                          href={ytSearch(q)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
-                        >
-                          <span>{q}</span>
-                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        </a>
-                      ))}
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {plan.docTopics && plan.docTopics.length > 0 && (
-                  <div className="rounded-xl border border-border bg-card p-4">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      Docs to read
-                    </h3>
-                    <div className="mt-3 flex flex-col gap-2">
-                      {plan.docTopics.map((d, i) => (
-                        <a
-                          key={i}
-                          href={docSearch(d.query ?? d.title ?? "")}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
-                        >
-                          <span>{d.title ?? d.query}</span>
-                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        </a>
-                      ))}
+                  {plan.docTopics && plan.docTopics.length > 0 && (
+                    <div className="rounded-xl border border-border bg-card p-4">
+                      <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+                        <BookOpen className="h-3.5 w-3.5" />
+                        Docs to read
+                      </h3>
+                      <div className="mt-3 flex flex-col gap-2">
+                        {plan.docTopics.map((d, i) => (
+                          <a
+                            key={i}
+                            href={docSearch(d.query ?? d.title ?? "")}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground transition-colors hover:bg-muted font-body"
+                          >
+                            <span>{d.title ?? d.query}</span>
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          </a>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
