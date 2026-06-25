@@ -2,11 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Clock } from "lucide-react";
+import { Clock, Maximize } from "lucide-react";
 
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import ProfileMenu from "./ProfileMenu";
+
+function toggleFullscreen() {
+  if (typeof document === "undefined") return;
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else document.documentElement.requestFullscreen?.();
+}
 
 function useNow() {
   const [now, setNow] = useState<Date | null>(null);
@@ -66,6 +72,14 @@ export default function TopNav({
           <Clock className="h-4 w-4 text-neutral-400" />
           {now ? formatNow(now) : ""}
         </span>
+        <button
+          onClick={toggleFullscreen}
+          title="Fullscreen"
+          aria-label="Fullscreen"
+          className="grid h-9 w-9 place-items-center rounded-full text-neutral-600 transition-colors transition-transform hover:bg-neutral-100 hover:text-neutral-900 active:scale-[0.97] dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+        >
+          <Maximize className="h-[18px] w-[18px]" />
+        </button>
         <NotificationBell variant="bar" />
         <ThemeToggle />
         <ProfileMenu email={email} onSignOut={onSignOut} />
