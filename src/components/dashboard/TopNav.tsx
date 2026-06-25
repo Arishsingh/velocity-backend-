@@ -16,6 +16,7 @@ import type { LucideIcon } from "lucide-react";
 
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "./NotificationBell";
+import ProfileMenu from "./ProfileMenu";
 
 type NavItem = { label: string; href: string; icon: LucideIcon };
 
@@ -66,7 +67,6 @@ export default function TopNav({
 }) {
   const pathname = usePathname();
   const now = useNow();
-  const initial = (email?.[0] ?? "V").toUpperCase();
 
   return (
     <header className="flex items-center gap-4 px-3 py-3 sm:px-5">
@@ -120,14 +120,7 @@ export default function TopNav({
         </span>
         <NotificationBell variant="bar" />
         <ThemeToggle />
-        <button
-          onClick={onSignOut}
-          title="Sign out"
-          aria-label="Sign out"
-          className="grid h-9 w-9 place-items-center overflow-hidden rounded-full bg-gradient-to-br from-sky-300 to-indigo-400 text-sm font-semibold text-white ring-2 ring-white transition-transform active:scale-[0.97] dark:ring-neutral-900 font-body"
-        >
-          {initial}
-        </button>
+        <ProfileMenu email={email} onSignOut={onSignOut} />
       </div>
     </header>
   );
