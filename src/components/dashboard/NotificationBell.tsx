@@ -149,6 +149,14 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
                 {workflows.map((w) => (
                   <li key={w.id}>
                     <button
+                      draggable
+                      onDragStart={(e) => {
+                        // Carry the conversation id so a drop target (e.g. the
+                        // Monitoring JSON box) can load this workflow's source.
+                        e.dataTransfer.setData("application/x-velocity-conversation", w.id);
+                        e.dataTransfer.setData("text/plain", w.title);
+                        e.dataTransfer.effectAllowed = "copy";
+                      }}
                       onClick={() => openWorkflow(w.id)}
                       className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800"
                     >

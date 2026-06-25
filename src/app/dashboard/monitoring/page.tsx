@@ -12,6 +12,8 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { getSupabase } from "@/lib/supabase";
+
 type Severity = "error" | "warning";
 type Status = "error" | "warning" | "healthy";
 
@@ -55,6 +57,38 @@ const STATUS_META: Record<
 // away and back.
 const STORAGE_WF = "velocity_monitoring_workflow";
 const STORAGE_ANALYSIS = "velocity_monitoring_analysis";
+
+// Attaches the Supabase access token so /api/conversations can identify the user.
+async function authFetch(path: string): Promise<Response> {
+  const supabase = getSupabase();
+  const token = supabase
+    ? (await supabase.auth.getSession()).data.session?.access_token
+    : undefined;
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(path, { headers });
+}
+
+// Pull the most recent workflow JSON out of a conversation's assistant
+// messages (workflows are emitted as fenced ``` code blocks).
+function extractWorkflowJson(
+  messages: { role: string; content: string }[],
+): string | null {
+  const fence = /```(?:\w*)\n?([\s\S]*?)```/g;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant") continue;
+    let match: RegExpExecArray | null;
+    let found: string | null = null;
+    fence.lastIndex = 0;
+    while ((match = fence.exec(m.content))) {
+      const code = match[1].trim();
+      if (/^[[{]/.test(code)) found = code; // keep the last JSON-ish block
+    }
+    if (found) return found;
+  }
+  return null;
+}
 
 export default function MonitoringPage() {
   const [workflow, setWorkflow] = useState("");
@@ -124,9 +158,32 @@ export default function MonitoringPage() {
     if (file) loadFile(file);
   }
 
+  // Load a workflow dragged from the "My workflows" bell into the textarea.
+  async function loadFromConversation(id: string) {
+    setError("");
+    try {
+      const res = await authFetch(`/api/conversations/${id}`);
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Could not load that workflow.");
+        return;
+      }
+      const wf = extractWorkflowJson(json.messages ?? []);
+      if (wf) setWorkflow(wf);
+      else setError("That workflow has no JSON to analyze yet.");
+    } catch {
+      setError("Network error loading the workflow.");
+    }
+  }
+
   function onDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragging(false);
+    const convId = e.dataTransfer.getData("application/x-velocity-conversation");
+    if (convId) {
+      void loadFromConversation(convId);
+      return;
+    }
     const file = e.dataTransfer.files?.[0];
     if (file) loadFile(file);
   }
