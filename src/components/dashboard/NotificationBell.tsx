@@ -23,6 +23,19 @@ async function authFetch(path: string): Promise<Response> {
   return fetch(path, { headers });
 }
 
+// Returns the user's workflows, or null on failure (so callers can keep the
+// current list rather than wiping it on a transient error).
+async function fetchWorkflows(): Promise<Workflow[] | null> {
+  try {
+    const res = await authFetch("/api/conversations");
+    const json = await res.json();
+    if (res.ok) return json.conversations ?? [];
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
 function timeAgo(iso: string): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "";
@@ -57,23 +70,35 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
   const [loading, setLoading] = useState(true);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  // Load the workflows the user has built (conversations), newest first.
+  // Refresh the workflow list (called from event handlers: opening the
+  // dropdown and regaining window focus) so new workflows show up live.
+  async function loadWorkflows() {
+    const data = await fetchWorkflows();
+    if (data) setWorkflows(data);
+    setLoading(false);
+  }
+
+  // Initial load on mount (inline so setState happens after the await).
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const res = await authFetch("/api/conversations");
-        const json = await res.json();
-        if (!cancelled && res.ok) setWorkflows(json.conversations ?? []);
-      } catch {
-        // leave the list empty on failure
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      const data = await fetchWorkflows();
+      if (cancelled) return;
+      if (data) setWorkflows(data);
+      setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Re-fetch when the tab regains focus.
+  useEffect(() => {
+    function onFocus() {
+      void loadWorkflows();
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, []);
 
   // Close the dropdown on outside click / Escape.
@@ -109,7 +134,12 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
   return (
     <div ref={wrapRef} className="relative">
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          setOpen((v) => {
+            if (!v) void loadWorkflows();
+            return !v;
+          });
+        }}
         title="My workflows"
         aria-label="My workflows"
         aria-expanded={open}
