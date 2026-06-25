@@ -339,7 +339,7 @@ export default function ExecutionsPage() {
     setMoveMode(false);
     setZoom(1);
     try {
-      localStorage.removeItem("velocity_last_workflow");
+      localStorage.removeItem("velocity_editor_workflow");
     } catch {
       // storage unavailable — nothing to clear
     }
@@ -424,10 +424,13 @@ export default function ExecutionsPage() {
     }
   }
 
+  // Only load a workflow when one was explicitly opened in the editor (a
+  // one-shot handoff). A plain visit starts with an empty canvas.
   useEffect(() => {
     let raw: string | null = null;
     try {
-      raw = localStorage.getItem("velocity_last_workflow");
+      raw = localStorage.getItem("velocity_editor_workflow");
+      if (raw) localStorage.removeItem("velocity_editor_workflow");
     } catch {
       raw = null;
     }

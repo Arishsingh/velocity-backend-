@@ -110,10 +110,10 @@ function CodeBlock({
   function copy() {
     navigator.clipboard.writeText(code);
   }
-  // Hand this workflow to the executions canvas (it loads from this key on mount).
+  // Hand this workflow to the executions canvas (one-shot key it reads on mount).
   function openInEditor() {
     try {
-      localStorage.setItem("velocity_last_workflow", code);
+      localStorage.setItem("velocity_editor_workflow", code);
     } catch {
       // ignore storage errors
     }
