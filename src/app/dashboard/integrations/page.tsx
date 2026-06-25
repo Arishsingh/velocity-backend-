@@ -179,6 +179,21 @@ export default function IntegrationsPage() {
               </button>
             </div>
 
+            {/* Direct link to the official n8n docs — available immediately,
+                independent of the AI guide. */}
+            <a
+              href={docUrl(selected)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
+            >
+              <span className="flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-muted-foreground" />
+                Open in n8n docs
+              </span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </a>
+
             {loading && (
               <div className="mt-8 flex items-center gap-2 text-sm text-muted-foreground font-body">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -248,20 +263,6 @@ export default function IntegrationsPage() {
                       <span className="flex items-center gap-2">
                         <PlayCircle className="h-4 w-4 text-muted-foreground" />
                         Watch a tutorial
-                      </span>
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    </a>
-                  )}
-                  {selected && (
-                    <a
-                      href={docUrl(selected, guide.docTopic)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
-                    >
-                      <span className="flex items-center gap-2">
-                        <BookOpen className="h-4 w-4 text-muted-foreground" />
-                        Read the n8n docs
                       </span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     </a>
