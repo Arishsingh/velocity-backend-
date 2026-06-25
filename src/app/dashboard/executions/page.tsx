@@ -34,6 +34,39 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { getSupabase } from "@/lib/supabase";
+
+// Attaches the Supabase access token so /api/conversations can identify the user.
+async function authFetch(path: string): Promise<Response> {
+  const supabase = getSupabase();
+  const token = supabase
+    ? (await supabase.auth.getSession()).data.session?.access_token
+    : undefined;
+  const headers = new Headers();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(path, { headers });
+}
+
+// Pull the most recent workflow JSON out of a conversation's assistant messages.
+function extractWorkflowJson(
+  messages: { role: string; content: string }[],
+): string | null {
+  const fence = /```(?:\w*)\n?([\s\S]*?)```/g;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant") continue;
+    let match: RegExpExecArray | null;
+    let found: string | null = null;
+    fence.lastIndex = 0;
+    while ((match = fence.exec(m.content))) {
+      const code = match[1].trim();
+      if (/^[[{]/.test(code)) found = code;
+    }
+    if (found) return found;
+  }
+  return null;
+}
+
 type N8nNode = {
   id?: string;
   name: string;
@@ -444,9 +477,31 @@ export default function ExecutionsPage() {
     const file = e.target.files?.[0];
     if (file) file.text().then(loadWorkflow);
   }
+  // Load a workflow dragged from the "My workflows" bell onto the canvas.
+  async function loadFromConversation(id: string) {
+    try {
+      const res = await authFetch(`/api/conversations/${id}`);
+      const json = await res.json();
+      if (!res.ok) {
+        setParseError(json.error ?? "Could not load that workflow.");
+        return;
+      }
+      const code = extractWorkflowJson(json.messages ?? []);
+      if (code) loadWorkflow(code);
+      else setParseError("That workflow has no JSON yet.");
+    } catch {
+      setParseError("Network error loading the workflow.");
+    }
+  }
+
   function onDrop(e: React.DragEvent) {
     e.preventDefault();
     setDragging(false);
+    const convId = e.dataTransfer.getData("application/x-velocity-conversation");
+    if (convId) {
+      void loadFromConversation(convId);
+      return;
+    }
     const file = e.dataTransfer.files?.[0];
     if (file) file.text().then(loadWorkflow);
   }
