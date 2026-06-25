@@ -173,6 +173,7 @@ const clampZoom = (z: number) =>
 
 export default function ExecutionsPage() {
   const [wf, setWf] = useState<Workflow | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [parseError, setParseError] = useState("");
   const [status, setStatus] = useState<Record<string, Status>>({});
   const [logs, setLogs] = useState<{ text: string; tone: string }[]>([]);
@@ -457,29 +458,43 @@ export default function ExecutionsPage() {
     }
   }
 
-  // Only load a workflow when one was explicitly opened in the editor (a
-  // one-shot handoff). A plain visit starts with an empty canvas. The ref
-  // guard makes this run exactly once (safe under React StrictMode's
-  // double-invoke, which would otherwise consume the key before loading).
+  // On mount: load a freshly opened workflow (one-shot handoff), else restore
+  // the workflow that was on the canvas before navigating away. A brand-new
+  // visit with nothing loaded stays empty. The ref guard makes this run once
+  // (safe under React StrictMode's double-invoke).
   const editorLoadedRef = useRef(false);
   useEffect(() => {
     if (editorLoadedRef.current) return;
+    editorLoadedRef.current = true;
     let raw: string | null = null;
     try {
-      raw = localStorage.getItem("velocity_editor_workflow");
+      const handoff = localStorage.getItem("velocity_editor_workflow");
+      if (handoff) {
+        localStorage.removeItem("velocity_editor_workflow");
+        raw = handoff;
+      } else {
+        raw = localStorage.getItem("velocity_canvas_workflow");
+      }
     } catch {
       raw = null;
     }
-    if (!raw) return;
-    editorLoadedRef.current = true;
-    try {
-      localStorage.removeItem("velocity_editor_workflow");
-    } catch {
-      // ignore
-    }
     const stored = raw;
-    setTimeout(() => loadWorkflow(stored), 0);
+    setTimeout(() => {
+      if (stored) loadWorkflow(stored);
+      setHydrated(true);
+    }, 0);
   }, []);
+
+  // Persist whatever is on the canvas so it survives leaving the page.
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (wf) localStorage.setItem("velocity_canvas_workflow", JSON.stringify(wf));
+      else localStorage.removeItem("velocity_canvas_workflow");
+    } catch {
+      // ignore storage errors
+    }
+  }, [wf, hydrated]);
 
   function onUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
