@@ -3,7 +3,18 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Maximize, Bell, MessageCircle, Crosshair, Globe, MessageSquare } from "lucide-react";
+import {
+  Maximize,
+  Bell,
+  Globe,
+  MessageSquare,
+  LayoutGrid,
+  Share2,
+  Play,
+  LayoutTemplate,
+  Activity,
+  Sparkles,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
@@ -183,8 +194,12 @@ function NotificationBell() {
 export default function FloatingRail() {
   const items: RailItem[] = [
     { label: "Fullscreen", icon: Maximize, onClick: toggleFullscreen },
-    { label: "AI Assistant", icon: MessageCircle, href: "/dashboard/workflows" },
-    { label: "Monitoring", icon: Crosshair, href: "/dashboard/monitoring" },
+    { label: "Dashboard", icon: LayoutGrid, href: "/dashboard" },
+    { label: "Workflows", icon: Share2, href: "/dashboard/workflows" },
+    { label: "Executions", icon: Play, href: "/dashboard/executions" },
+    { label: "Templates", icon: LayoutTemplate, href: "/dashboard/templates" },
+    { label: "Monitoring", icon: Activity, href: "/dashboard/monitoring" },
+    { label: "AI Assistant", icon: Sparkles, href: "/dashboard/ai-assistant" },
     { label: "Integrations", icon: Globe, href: "/dashboard/integrations" },
   ];
 
