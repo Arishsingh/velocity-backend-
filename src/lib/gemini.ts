@@ -55,9 +55,18 @@ async function generate(
   contents: GeminiContent[],
   maxTokens: number,
   temperature: number,
+  jsonMode = false,
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set.");
+
+  // Force valid JSON output when requested so the model spends its token
+  // budget on the answer (not markdown fences) and returns parseable JSON.
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: maxTokens,
+    temperature,
+  };
+  if (jsonMode) generationConfig.responseMimeType = "application/json";
 
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(
@@ -70,7 +79,7 @@ async function generate(
         },
         body: JSON.stringify({
           contents,
-          generationConfig: { maxOutputTokens: maxTokens, temperature },
+          generationConfig,
         }),
       },
     );
@@ -151,5 +160,5 @@ export async function geminiJson({
   const contents: GeminiContent[] = [
     { role: "user", parts: [{ text: `${system}\n\n${user}\n\n${DIRECTIVE}` }] },
   ];
-  return generate(contents, maxTokens, 0.2);
+  return generate(contents, maxTokens, 0.2, true);
 }

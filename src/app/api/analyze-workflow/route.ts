@@ -10,6 +10,44 @@ function extractJson(s: string): string {
   return a !== -1 && b !== -1 ? fenced.slice(a, b + 1) : fenced;
 }
 
+// Best-effort repair of a truncated JSON object: close an unterminated string
+// and any open brackets so a cut-off response can still be parsed.
+function repairJson(s: string): string {
+  let str = s;
+  let inStr = false;
+  let esc = false;
+  const stack: string[] = [];
+  for (const ch of str) {
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{") stack.push("}");
+    else if (ch === "[") stack.push("]");
+    else if (ch === "}" || ch === "]") stack.pop();
+  }
+  if (inStr) str += '"';
+  str = str.replace(/,\s*$/, "");
+  while (stack.length) str += stack.pop();
+  return str;
+}
+
+function parseAnalysis(text: string): Record<string, unknown> | null {
+  const cleaned = extractJson(text);
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    try {
+      return JSON.parse(repairJson(cleaned));
+    } catch {
+      return null;
+    }
+  }
+}
+
 export const maxDuration = 60;
 
 const SYSTEM = `You are Velocity's workflow monitor and error doctor. The user gives you an
@@ -77,13 +115,17 @@ export async function POST(req: Request) {
     : `WORKFLOW JSON:\n${workflow}`;
 
   try {
-    const text = await geminiJson({ system: SYSTEM, user, maxTokens: 3000 });
+    const text = await geminiJson({ system: SYSTEM, user, maxTokens: 8000 });
 
-    let data;
-    try {
-      data = JSON.parse(extractJson(text));
-    } catch {
-      data = { status: "warning", summary: text, issues: [] };
+    const data = parseAnalysis(text);
+    if (!data) {
+      // Don't dump the raw (likely truncated) model output into the UI.
+      return NextResponse.json({
+        status: "warning",
+        summary:
+          "Couldn't parse the analysis response. Please run the analysis again.",
+        issues: [],
+      });
     }
 
     return NextResponse.json(data);
