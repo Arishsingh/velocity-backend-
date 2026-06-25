@@ -105,18 +105,19 @@ function CodeBlock({
   code: string;
   asFile?: boolean;
 }) {
+  const router = useRouter();
   const isJson = lang === "json" || /^\s*[[{]/.test(code);
   function copy() {
     navigator.clipboard.writeText(code);
   }
-  // Open this workflow in the editor (canvas) in a new tab via a one-shot key.
+  // Open this workflow in the editor (canvas) in the same tab via a one-shot key.
   function openInEditor() {
     try {
       localStorage.setItem("velocity_editor_workflow", code);
     } catch {
       // ignore storage errors
     }
-    window.open("/dashboard/executions", "_blank", "noopener");
+    router.push("/dashboard/executions");
   }
   function download() {
     const url = URL.createObjectURL(
