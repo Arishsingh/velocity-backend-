@@ -1,4 +1,4 @@
-export const GEMINI_MODEL = "gemini-2.0-flash";
+export const GEMINI_MODEL = "gemma-4-31b-it";
 
 // Rate limiting lives in src/lib/rateLimit.ts (Redis-backed, applied per route
 // with a user/IP scope) so it works across instances and restarts.
@@ -62,11 +62,15 @@ async function generate(
 
   // Force valid JSON output when requested so the model spends its token
   // budget on the answer (not markdown fences) and returns parseable JSON.
+  // Gemma models don't support responseMimeType, so skip it for them — the
+  // prompts already ask for raw JSON and callers parse defensively.
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens: maxTokens,
     temperature,
   };
-  if (jsonMode) generationConfig.responseMimeType = "application/json";
+  if (jsonMode && !GEMINI_MODEL.startsWith("gemma")) {
+    generationConfig.responseMimeType = "application/json";
+  }
 
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(
