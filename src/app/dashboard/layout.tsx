@@ -1,27 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 
 import { getSupabase } from "@/lib/supabase";
-import Sidebar from "@/components/dashboard/Sidebar";
-import Topbar from "@/components/dashboard/Topbar";
-
-const LABELS: Record<string, string> = {
-  "/dashboard": "Overview",
-  "/dashboard/workflows": "Workflows",
-  "/dashboard/executions": "Executions",
-  "/dashboard/connections": "Connections",
-  "/dashboard/templates": "Templates",
-  "/dashboard/monitoring": "Monitoring",
-  "/dashboard/ai-assistant": "AI Assistant",
-  "/dashboard/team": "Team & Members",
-  "/dashboard/billing": "Billing & Subscription",
-  "/dashboard/integrations": "Integrations",
-  "/dashboard/settings": "Settings",
-  "/dashboard/help": "Help Center",
-  "/dashboard/logs": "System Logs",
-};
+import TopNav from "@/components/dashboard/TopNav";
+import FloatingRail from "@/components/dashboard/FloatingRail";
 
 export default function DashboardLayout({
   children,
@@ -29,7 +13,6 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [email, setEmail] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -62,22 +45,20 @@ export default function DashboardLayout({
 
   if (!ready) {
     return (
-      <div className="grid min-h-screen place-items-center bg-background">
-        <span className="text-sm text-muted-foreground font-body">Loading…</span>
+      <div className="grid min-h-screen place-items-center bg-neutral-200 dark:bg-black">
+        <span className="text-sm text-neutral-500 dark:text-neutral-400 font-body">Loading…</span>
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
-      <Sidebar email={email} />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <Topbar
-          email={email}
-          onSignOut={handleSignOut}
-          breadcrumb={LABELS[pathname] ?? "Overview"}
-        />
-        <main className="flex-1 overflow-y-auto">{children}</main>
+    <div className="h-screen overflow-hidden bg-neutral-200 p-2 dark:bg-black sm:p-3">
+      <FloatingRail />
+      <div className="flex h-full flex-col overflow-hidden rounded-[1.75rem] bg-[#f6f6f7] ring-1 ring-black/5 dark:bg-neutral-950 dark:ring-white/10">
+        <TopNav email={email} onSignOut={handleSignOut} />
+        <main className="flex-1 overflow-y-auto px-3 pb-6 sm:px-5 md:pl-20">
+          {children}
+        </main>
       </div>
     </div>
   );

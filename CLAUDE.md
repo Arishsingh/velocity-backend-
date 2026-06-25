@@ -25,7 +25,7 @@ Velocity is an n8n-focused automation product with three surfaces, all in one Ne
 
 1. **Marketing landing page** (`src/app/page.tsx`) — composed from section components in `src/components/` (`Navbar`, `Hero`, `Features`, `Composer`, `FAQ`, `IntroDesktop`, `Footer`). Add new sections as components and compose them in `page.tsx` rather than inlining markup.
 2. **Auth** (`src/app/login/page.tsx`) — a single email+password screen backed by **Supabase**.
-3. **Gated dashboard** (`src/app/dashboard/`) — the signed-in product UI, with a shared `layout.tsx`, `Sidebar`/`Topbar` chrome, and one route per feature.
+3. **Gated dashboard** (`src/app/dashboard/`) — the signed-in product UI, with a shared `layout.tsx`, `TopNav`/`FloatingRail` chrome (a top nav bar of route pills plus a floating left utility rail), and one route per feature.
 
 ### Auth flow (Supabase)
 
