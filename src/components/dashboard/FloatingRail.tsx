@@ -1,6 +1,5 @@
 "use client";
 
-import { Fragment } from "react";
 import Link from "next/link";
 import {
   Maximize,
@@ -13,8 +12,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-
-import NotificationBell from "./NotificationBell";
 
 type RailItem = {
   label: string;
@@ -50,7 +47,7 @@ export default function FloatingRail() {
               <Icon className="h-[18px] w-[18px]" />
             </span>
           );
-          const node = href ? (
+          return href ? (
             <Link key={label} href={href} title={label} aria-label={label}>
               {inner}
             </Link>
@@ -58,15 +55,6 @@ export default function FloatingRail() {
             <button key={label} onClick={onClick} title={label} aria-label={label}>
               {inner}
             </button>
-          );
-          // Place the notification bell directly below Fullscreen.
-          return label === "Fullscreen" ? (
-            <Fragment key={label}>
-              {node}
-              <NotificationBell />
-            </Fragment>
-          ) : (
-            node
           );
         })}
       </div>
