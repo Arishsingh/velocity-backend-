@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Sparkles,
   Loader2,
@@ -24,6 +24,10 @@ type PlanResult = {
   docTopics?: { title?: string; query?: string }[];
 };
 
+// Persist the planner's input + result so they survive navigating away.
+const STORAGE_IDEA = "velocity_planner_idea";
+const STORAGE_PLAN = "velocity_planner_result";
+
 // Build guaranteed-working reference links from the model's search phrases
 // (we never let the model emit raw URLs — those would be hallucinated).
 const ytSearch = (q: string) =>
@@ -36,6 +40,45 @@ export default function AIAssistantPage() {
   const [planLoading, setPlanLoading] = useState(false);
   const [planError, setPlanError] = useState("");
   const [plan, setPlan] = useState<PlanResult | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Restore a previously saved session. Deferred to a post-mount tick to avoid
+  // SSR/hydration mismatch.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      try {
+        const savedIdea = localStorage.getItem(STORAGE_IDEA);
+        if (savedIdea) setIdea(savedIdea);
+        const savedPlan = localStorage.getItem(STORAGE_PLAN);
+        if (savedPlan) setPlan(JSON.parse(savedPlan));
+      } catch {
+        // ignore storage / parse errors
+      }
+      setHydrated(true);
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
+
+  // Save the input + result as they change (after the initial restore).
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (idea) localStorage.setItem(STORAGE_IDEA, idea);
+      else localStorage.removeItem(STORAGE_IDEA);
+    } catch {
+      // ignore storage errors
+    }
+  }, [idea, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (plan) localStorage.setItem(STORAGE_PLAN, JSON.stringify(plan));
+      else localStorage.removeItem(STORAGE_PLAN);
+    } catch {
+      // ignore storage errors
+    }
+  }, [plan, hydrated]);
 
   async function makePlan() {
     if (!idea.trim() || planLoading) return;
