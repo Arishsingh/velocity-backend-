@@ -99,16 +99,13 @@ export default function MonitoringPage() {
   const [hydrated, setHydrated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Restore a previously saved Monitoring session, falling back to the most
-  // recently generated/opened workflow when there's nothing saved here yet.
-  // Deferred to a post-mount tick to avoid SSR/hydration mismatch.
+  // Restore only this page's own saved session (no auto-prefill from other
+  // pages). Deferred to a post-mount tick to avoid SSR/hydration mismatch.
   useEffect(() => {
     const id = setTimeout(() => {
       try {
         const savedWf = localStorage.getItem(STORAGE_WF);
-        const lastWf = localStorage.getItem("velocity_last_workflow");
-        const wf = savedWf ?? lastWf;
-        if (wf) setWorkflow(wf);
+        if (savedWf) setWorkflow(savedWf);
 
         const savedAnalysis = localStorage.getItem(STORAGE_ANALYSIS);
         if (savedAnalysis) setAnalysis(JSON.parse(savedAnalysis));
