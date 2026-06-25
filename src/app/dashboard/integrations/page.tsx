@@ -49,8 +49,43 @@ const TOOLS: string[] = [
 
 const ytSearch = (q: string) =>
   `https://www.youtube.com/results?search_query=${encodeURIComponent(`n8n ${q}`)}`;
-const docSearch = (q: string) =>
-  `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
+
+// Direct n8n docs pages for the nodes in the grid (built from n8n's stable
+// /integrations/builtin URL scheme), so "Read the n8n docs" lands on the
+// actual page rather than a search results list.
+const CORE = "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.";
+const APP = "https://docs.n8n.io/integrations/builtin/app-nodes/n8n-nodes-base.";
+const DOC_URLS: Record<string, string> = {
+  Webhook: `${CORE}webhook/`,
+  "HTTP Request": `${CORE}httprequest/`,
+  "Schedule Trigger": `${CORE}scheduletrigger/`,
+  Code: `${CORE}code/`,
+  IF: `${CORE}if/`,
+  Switch: `${CORE}switch/`,
+  Set: `${CORE}set/`,
+  Merge: `${CORE}merge/`,
+  "Split In Batches": `${CORE}splitinbatches/`,
+  Gmail: `${APP}gmail/`,
+  "Google Sheets": `${APP}googlesheets/`,
+  "Google Drive": `${APP}googledrive/`,
+  Slack: `${APP}slack/`,
+  Discord: `${APP}discord/`,
+  Telegram: `${APP}telegram/`,
+  Airtable: `${APP}airtable/`,
+  Notion: `${APP}notion/`,
+  Postgres: `${APP}postgres/`,
+  Twilio: `${APP}twilio/`,
+  HubSpot: `${APP}hubspot/`,
+  GitHub: `${APP}github/`,
+};
+
+// Fallback: DuckDuckGo "\" bang jumps straight to the first result (a real
+// docs.n8n.io page) instead of showing a search list.
+const docFirstResult = (q: string) =>
+  `https://duckduckgo.com/?q=${encodeURIComponent(`\\site:docs.n8n.io ${q}`)}`;
+
+const docUrl = (tool: string, topic?: string) =>
+  DOC_URLS[tool] ?? docFirstResult(topic ?? `${tool} node`);
 
 export default function IntegrationsPage() {
   const [selected, setSelected] = useState<string | null>(null);
@@ -217,9 +252,9 @@ export default function IntegrationsPage() {
                       <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     </a>
                   )}
-                  {guide.docTopic && (
+                  {selected && (
                     <a
-                      href={docSearch(guide.docTopic)}
+                      href={docUrl(selected, guide.docTopic)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-muted font-body"
