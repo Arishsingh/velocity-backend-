@@ -51,27 +51,62 @@ const STATUS_META: Record<
   },
 };
 
+// Persist the Monitoring page's own input + result so they survive navigating
+// away and back.
+const STORAGE_WF = "velocity_monitoring_workflow";
+const STORAGE_ANALYSIS = "velocity_monitoring_analysis";
+
 export default function MonitoringPage() {
   const [workflow, setWorkflow] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Prefill with the most recently generated/opened workflow, if there is one.
+  // Restore a previously saved Monitoring session, falling back to the most
+  // recently generated/opened workflow when there's nothing saved here yet.
+  // Deferred to a post-mount tick to avoid SSR/hydration mismatch.
   useEffect(() => {
-    let raw: string | null = null;
-    try {
-      raw = localStorage.getItem("velocity_last_workflow");
-    } catch {
-      raw = null;
-    }
-    if (!raw) return;
-    const stored = raw;
-    const id = setTimeout(() => setWorkflow(stored), 0);
+    const id = setTimeout(() => {
+      try {
+        const savedWf = localStorage.getItem(STORAGE_WF);
+        const lastWf = localStorage.getItem("velocity_last_workflow");
+        const wf = savedWf ?? lastWf;
+        if (wf) setWorkflow(wf);
+
+        const savedAnalysis = localStorage.getItem(STORAGE_ANALYSIS);
+        if (savedAnalysis) setAnalysis(JSON.parse(savedAnalysis));
+      } catch {
+        // ignore storage / parse errors
+      }
+      setHydrated(true);
+    }, 0);
     return () => clearTimeout(id);
   }, []);
+
+  // Save the input as it changes (after the initial restore).
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (workflow) localStorage.setItem(STORAGE_WF, workflow);
+      else localStorage.removeItem(STORAGE_WF);
+    } catch {
+      // ignore storage errors
+    }
+  }, [workflow, hydrated]);
+
+  // Save the analysis result so it's still there when you return.
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (analysis) localStorage.setItem(STORAGE_ANALYSIS, JSON.stringify(analysis));
+      else localStorage.removeItem(STORAGE_ANALYSIS);
+    } catch {
+      // ignore storage errors
+    }
+  }, [analysis, hydrated]);
 
   function loadFile(file: File) {
     file.text().then(setWorkflow);
