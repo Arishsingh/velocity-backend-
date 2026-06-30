@@ -59,6 +59,16 @@ const STATUS_META: Record<
 const STORAGE_WF = "velocity_monitoring_workflow";
 const STORAGE_ANALYSIS = "velocity_monitoring_analysis";
 
+function isTransientAnalysisFailure(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const summary = (value as { summary?: unknown }).summary;
+  if (typeof summary !== "string") return false;
+  return (
+    summary.includes("Couldn't parse the analysis response") ||
+    summary.includes("The analysis returned an unexpected shape")
+  );
+}
+
 // Attaches the Supabase access token so /api/conversations can identify the user.
 async function authFetch(path: string): Promise<Response> {
   const supabase = getSupabase();
@@ -89,7 +99,14 @@ export default function MonitoringPage() {
         if (savedWf) setWorkflow(savedWf);
 
         const savedAnalysis = localStorage.getItem(STORAGE_ANALYSIS);
-        if (savedAnalysis) setAnalysis(JSON.parse(savedAnalysis));
+        if (savedAnalysis) {
+          const parsed = JSON.parse(savedAnalysis);
+          if (!isTransientAnalysisFailure(parsed)) {
+            setAnalysis(parsed);
+          } else {
+            localStorage.removeItem(STORAGE_ANALYSIS);
+          }
+        }
       } catch {
         // ignore storage / parse errors
       }
@@ -113,8 +130,11 @@ export default function MonitoringPage() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      if (analysis) localStorage.setItem(STORAGE_ANALYSIS, JSON.stringify(analysis));
-      else localStorage.removeItem(STORAGE_ANALYSIS);
+      if (analysis && !isTransientAnalysisFailure(analysis)) {
+        localStorage.setItem(STORAGE_ANALYSIS, JSON.stringify(analysis));
+      } else {
+        localStorage.removeItem(STORAGE_ANALYSIS);
+      }
     } catch {
       // ignore storage errors
     }

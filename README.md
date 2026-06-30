@@ -109,9 +109,14 @@ cp .env.local.example .env.local
 NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-publishable-key
 SUPABASE_SERVICE_ROLE_KEY=your-secret-key   # server-only, never exposed to the browser
+N8N_API_BASE_URL=https://your-n8n-host/api/v1
+N8N_API_KEY=your-n8n-api-key
+# Optional if your editor lives at a different base URL than the API:
+# N8N_EDITOR_BASE_URL=https://your-n8n-host
 ```
 
 > Find these in your Supabase dashboard → **Project Settings → API Keys**.
+> Create the n8n API key in **Settings → n8n API** on your n8n instance.
 
 ### 3. Run the dev server
 
