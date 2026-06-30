@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
 import { getSupabase } from "@/lib/supabase";
 
 type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
@@ -35,32 +36,116 @@ type ConversationMeta = { id: string; title: string; updated_at: string };
 // A special sentinel marks "the user was composing a brand-new chat".
 const ACTIVE_KEY = "velocity_active_conversation";
 const NEW_CHAT = "__new__";
+const HANDOFF_CHAT_KEY = "velocity_workflows_handoff_chat";
+const WORKFLOWS_UPDATED_EVENT = "velocity:workflows-updated";
 
-function rememberActive(id: string | null) {
+function notifyWorkflowsUpdated() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(WORKFLOWS_UPDATED_EVENT));
+}
+
+function readSessionFirst(key: string): string | null {
   try {
-    if (id) localStorage.setItem(ACTIVE_KEY, id);
-    else localStorage.removeItem(ACTIVE_KEY);
+    if (typeof window === "undefined") return null;
+    const sessionValue = window.sessionStorage.getItem(key);
+    if (sessionValue !== null) return sessionValue;
+
+    const localValue = window.localStorage.getItem(key);
+    if (localValue !== null) {
+      window.sessionStorage.setItem(key, localValue);
+      window.localStorage.removeItem(key);
+      return localValue;
+    }
   } catch {
     // ignore storage errors
   }
+  return null;
+}
+
+function writeSessionOnly(key: string, value: string | null) {
+  try {
+    if (typeof window === "undefined") return;
+    if (value === null) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, value);
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function rememberActive(id: string | null) {
+  writeSessionOnly(ACTIVE_KEY, id);
+}
+
+function rememberNewChat() {
+  writeSessionOnly(ACTIVE_KEY, NEW_CHAT);
+}
+
+function readRememberedActive(): string | null {
+  return readSessionFirst(ACTIVE_KEY);
+}
+
+function rememberHandoffChat(id: string | null) {
+  writeSessionOnly(HANDOFF_CHAT_KEY, id);
+}
+
+function readHandoffChat(): string | null {
+  return readSessionFirst(HANDOFF_CHAT_KEY);
 }
 
 // Per-conversation composer drafts, so unsent text survives leaving the page.
 const DRAFT_PREFIX = "velocity_draft_";
+const COMPOSER_STATE_KEY = "velocity_workflows_composer_state";
+
+type ComposerState = { activeId: string | null; input: string };
+
 function loadDraft(id: string | null): string {
-  try {
-    return localStorage.getItem(DRAFT_PREFIX + (id ?? "new")) ?? "";
-  } catch {
-    return "";
-  }
+  return readSessionFirst(DRAFT_PREFIX + (id ?? "new")) ?? "";
 }
 function saveDraft(id: string | null, text: string) {
+  writeSessionOnly(DRAFT_PREFIX + (id ?? "new"), text || null);
+}
+
+function loadComposerState(): ComposerState | null {
   try {
-    const key = DRAFT_PREFIX + (id ?? "new");
-    if (text) localStorage.setItem(key, text);
-    else localStorage.removeItem(key);
+    const raw = readSessionFirst(COMPOSER_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ComposerState;
+    if (
+      !parsed ||
+      (parsed.activeId !== null && typeof parsed.activeId !== "string") ||
+      typeof parsed.input !== "string"
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function saveComposerState(state: ComposerState | null) {
+  try {
+    if (!state || (!state.input && state.activeId === null)) {
+      writeSessionOnly(COMPOSER_STATE_KEY, null);
+      return;
+    }
+    writeSessionOnly(COMPOSER_STATE_KEY, JSON.stringify(state));
   } catch {
     // ignore storage errors
+  }
+}
+
+function consumePrefillPrompt(): string | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const sessionValue = window.sessionStorage.getItem("velocity_prefill_prompt");
+    const localValue = window.localStorage.getItem("velocity_prefill_prompt");
+    window.sessionStorage.removeItem("velocity_prefill_prompt");
+    window.localStorage.removeItem("velocity_prefill_prompt");
+    return sessionValue ?? localValue;
+  } catch {
+    return null;
   }
 }
 
@@ -416,6 +501,7 @@ const CHIPS: { icon: LucideIcon; label: string; prompt: string }[] = [
 
 export default function WorkflowsChat() {
   const router = useRouter();
+  const bootstrappedRef = useRef(false);
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -458,13 +544,59 @@ export default function WorkflowsChat() {
   }, [activeId, messages]);
 
   useEffect(() => {
+    saveDraft(activeId, input);
+    saveComposerState({ activeId, input });
+  }, [activeId, input]);
+
+  useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loadingConvId]);
 
   // Load the conversation list on mount, then re-open the last-active chat so
   // it survives a reload / hot reload.
   useEffect(() => {
+    if (bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
+
     (async () => {
+      const prefill = consumePrefillPrompt();
+      const composerState = loadComposerState();
+      const handoffChatId = readHandoffChat();
+
+      if (prefill) {
+        setSidebarOpen(true);
+        setError("");
+        setInput(prefill);
+        if (handoffChatId) {
+          const cached = loadMsgCache(handoffChatId);
+          setActiveId(handoffChatId);
+          rememberActive(handoffChatId);
+          setMessages(cached ?? []);
+          setLoadingHistory(!cached);
+          saveDraft(handoffChatId, prefill);
+          saveComposerState({ activeId: handoffChatId, input: prefill });
+        } else {
+          setActiveId(null);
+          setMessages([]);
+          saveDraft(null, prefill);
+          saveComposerState({ activeId: null, input: prefill });
+          rememberNewChat();
+        }
+      } else if (composerState?.input) {
+        setMessages([]);
+        setError("");
+        setInput(composerState.input);
+        if (composerState.activeId) {
+          setActiveId(composerState.activeId);
+          rememberActive(composerState.activeId);
+          saveDraft(composerState.activeId, composerState.input);
+        } else {
+          setActiveId(null);
+          saveDraft(null, composerState.input);
+          rememberNewChat();
+        }
+      }
+
       try {
         const res = await authFetch("/api/conversations");
         const json = await res.json();
@@ -475,16 +607,30 @@ export default function WorkflowsChat() {
         // If the Workflow Planner handed us a build prompt, create a brand-new
         // chat (so it shows up in the sidebar) and open it with the prompt
         // pre-filled in the composer — no model call, the user reviews + sends.
-        let prefill: string | null = null;
-        try {
-          prefill = localStorage.getItem("velocity_prefill_prompt");
-          if (prefill) localStorage.removeItem("velocity_prefill_prompt");
-        } catch {
-          prefill = null;
-        }
         if (prefill) {
-          setMessages([]);
-          setInput(prefill);
+          if (handoffChatId && list.some((c) => c.id === handoffChatId)) {
+            const cached = loadMsgCache(handoffChatId);
+            if (cached) setMessages(cached);
+            setActiveId(handoffChatId);
+            rememberActive(handoffChatId);
+            setLoadingHistory(!cached);
+            try {
+              const r = await authFetch(`/api/conversations/${handoffChatId}`);
+              const j = await r.json();
+              if (r.ok) {
+                setMessages(
+                  (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
+                    role: m.role,
+                    content: m.content,
+                  })),
+                );
+              }
+            } finally {
+              setLoadingHistory(false);
+            }
+            return;
+          }
+
           try {
             const cres = await authFetch("/api/conversations", {
               method: "POST",
@@ -496,35 +642,71 @@ export default function WorkflowsChat() {
               setActiveId(cjson.conversation.id);
               rememberActive(cjson.conversation.id);
               saveDraft(cjson.conversation.id, prefill);
+              saveDraft(null, "");
+              rememberHandoffChat(cjson.conversation.id);
+              saveComposerState({
+                activeId: cjson.conversation.id,
+                input: prefill,
+              });
             } else {
               setActiveId(null);
-              rememberActive(null);
+              rememberNewChat();
+              rememberHandoffChat(null);
               saveDraft(null, prefill);
             }
           } catch {
             setActiveId(null);
-            rememberActive(null);
+            rememberNewChat();
+            rememberHandoffChat(null);
             saveDraft(null, prefill);
           }
           return;
         }
 
-        const saved =
-          typeof window !== "undefined" ? localStorage.getItem(ACTIVE_KEY) : null;
+        const saved = readRememberedActive();
+
+        if (composerState?.input && composerState.activeId === null) {
+          setActiveId(null);
+          setMessages([]);
+          setInput(composerState.input);
+          return;
+        }
+
+        if (
+          composerState?.input &&
+          composerState.activeId &&
+          !list.some((c) => c.id === composerState.activeId)
+        ) {
+          setActiveId(null);
+          setMessages([]);
+          setInput(composerState.input);
+          saveDraft(null, composerState.input);
+          rememberNewChat();
+          return;
+        }
 
         // The user was on a brand-new (unsent) chat — restore that view and its
         // draft instead of jumping into an old conversation.
         if (saved === NEW_CHAT) {
           setActiveId(null);
           setMessages([]);
-          setInput(loadDraft(null));
+          setInput(
+            composerState?.activeId === null
+              ? composerState.input
+              : loadDraft(null),
+          );
           return;
         }
 
         // Re-open the remembered chat, or fall back to the most recent one
         // (the list is ordered newest-first), so a chat is always restored.
         const target =
-          saved && list.some((c) => c.id === saved) ? saved : list[0]?.id ?? null;
+          composerState?.activeId &&
+          list.some((c) => c.id === composerState.activeId)
+            ? composerState.activeId
+            : saved && list.some((c) => c.id === saved)
+              ? saved
+              : list[0]?.id ?? null;
 
         if (target) {
           // Show cached messages instantly so nothing looks "lost" on return.
@@ -532,7 +714,12 @@ export default function WorkflowsChat() {
           if (cached) setMessages(cached);
           setActiveId(target);
           rememberActive(target);
-          setInput(loadDraft(target));
+          const restoredInput =
+            composerState?.activeId === target
+              ? composerState.input
+              : loadDraft(target);
+          setInput(restoredInput);
+          if (restoredInput) saveDraft(target, restoredInput);
           setLoadingHistory(!cached);
           try {
             const r = await authFetch(`/api/conversations/${target}`);
@@ -553,6 +740,7 @@ export default function WorkflowsChat() {
           }
         }
       } catch {
+        setLoadingHistory(false);
         // sidebar stays empty; chat still works
       }
     })();
@@ -570,15 +758,13 @@ export default function WorkflowsChat() {
 
   function newChat() {
     setActiveId(null);
-    try {
-      localStorage.setItem(ACTIVE_KEY, NEW_CHAT);
-    } catch {
-      // ignore storage errors
-    }
+    rememberNewChat();
+    rememberHandoffChat(null);
     setMessages([]);
     setError("");
     setInput("");
     saveDraft(null, "");
+    saveComposerState(null);
   }
 
   async function selectConversation(id: string) {
@@ -615,13 +801,16 @@ export default function WorkflowsChat() {
 
   async function deleteConversation(id: string, e: React.MouseEvent) {
     e.stopPropagation();
+    const handoffChatId = readHandoffChat();
     try {
       await authFetch(`/api/conversations/${id}`, { method: "DELETE" });
     } catch {
       // optimistic removal below regardless
     }
     setConversations((list) => list.filter((c) => c.id !== id));
+    if (id === handoffChatId) rememberHandoffChat(null);
     if (id === activeId) newChat();
+    notifyWorkflowsUpdated();
   }
 
   async function send(text: string) {
@@ -654,7 +843,6 @@ export default function WorkflowsChat() {
 
     setMessages((m) => [...m, { role: "user", content }]);
     setInput("");
-    saveDraft(convId, "");
     resetComposerHeight();
     setError("");
     setLoadingConvId(convId);
@@ -674,14 +862,19 @@ export default function WorkflowsChat() {
       } else {
         bumpConversation(convId);
         const reply: string = json.reply ?? "";
-        // Persist the first workflow JSON so other pages can pick it up.
-        const firstCode = splitContent(reply).find((s) => s.type === "code");
-        if (firstCode && firstCode.type === "code") {
+        const workflowJson =
+          splitContent(reply)
+            .filter((segment): segment is Extract<Segment, { type: "code" }> => segment.type === "code")
+            .map((segment) => extractWorkflowJsonFromContent(segment.code))
+            .find((json): json is string => !!json) ?? extractWorkflowJsonFromContent(reply);
+        // Persist the workflow JSON so other pages can pick it up.
+        if (workflowJson) {
           try {
-            localStorage.setItem("velocity_last_workflow", firstCode.code);
+            localStorage.setItem("velocity_last_workflow", workflowJson);
           } catch {
             // ignore storage errors
           }
+          notifyWorkflowsUpdated();
         }
         if (stillViewing) {
           setMessages((m) => [...m, { role: "assistant", content: reply }]);
@@ -696,6 +889,9 @@ export default function WorkflowsChat() {
 
   // Is the currently-viewed chat generating?
   const activeLoading = loadingConvId !== null && loadingConvId === activeId;
+  const hasComposerDraft = input.trim().length > 0;
+  const showDraftPreview =
+    messages.length === 0 && hasComposerDraft && activeId !== null && !activeLoading;
 
   const Composer = (
     <div className="flex items-end gap-1 rounded-3xl border border-border bg-card px-2 py-1.5 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
@@ -723,11 +919,7 @@ export default function WorkflowsChat() {
           // Typing in the welcome view (no conversation yet) marks a new chat
           // so navigating away and back restores it instead of an old chat.
           if (!activeId) {
-            try {
-              localStorage.setItem(ACTIVE_KEY, NEW_CHAT);
-            } catch {
-              // ignore storage errors
-            }
+            rememberNewChat();
           }
           e.target.style.height = "auto";
           e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
@@ -804,6 +996,13 @@ export default function WorkflowsChat() {
                 <div className="inline-flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground font-body">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Thinking…
+                </div>
+              </div>
+            )}
+            {showDraftPreview && (
+              <div className="flex justify-end">
+                <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl border border-dashed border-border bg-card px-4 py-3 text-sm leading-relaxed text-foreground/80 font-body">
+                  {input}
                 </div>
               </div>
             )}
@@ -930,7 +1129,7 @@ export default function WorkflowsChat() {
         Loading…
       </span>
     </div>
-  ) : messages.length > 0 ? (
+  ) : activeId !== null || messages.length > 0 || hasComposerDraft || activeLoading ? (
     chatView
   ) : (
     welcomeView

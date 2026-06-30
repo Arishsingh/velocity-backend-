@@ -21,6 +21,9 @@ const DIRECTIVE =
 const RATE_LIMIT_MESSAGE =
   "The model is rate limited right now. Please wait a moment and retry.";
 
+const TEMPORARY_FAILURE_MESSAGE =
+  "The AI provider hit a temporary internal error. Please try again in a moment.";
+
 // A 429 whose body mentions quota/billing (or "limit: 0") means the API key's
 // free-tier allowance is exhausted — retrying won't help, so say so plainly.
 const QUOTA_MESSAGE =
@@ -31,12 +34,16 @@ function isQuotaExhausted(body: string): boolean {
   return /\blimit:\s*0\b|exceeded your current quota|billing/i.test(body);
 }
 
-// Transient 429/503 responses are worth retrying. We retry a couple of times,
-// but only wait when the API's suggested delay (Retry-After header or Gemini's
-// RetryInfo body) is short — a long delay means a hard quota is exhausted, so
-// waiting inside the request budget wouldn't help and we surface the message.
-const MAX_RETRIES = 2;
+// Transient provider failures are worth retrying. We retry a few times, but
+// only wait when the API's suggested delay (Retry-After header or Gemini's
+// RetryInfo body) is short — a long delay means the request likely won't
+// recover inside the request budget, so we surface a user-facing message.
+const MAX_RETRIES = 3;
 const MAX_BACKOFF_MS = 12_000;
+
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
 
 function suggestedDelayMs(res: Response, body: string): number | null {
   const header = res.headers.get("retry-after");
@@ -73,20 +80,34 @@ async function generate(
   }
 
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            contents,
+            generationConfig,
+          }),
         },
-        body: JSON.stringify({
-          contents,
-          generationConfig,
-        }),
-      },
-    );
+      );
+    } catch (err) {
+      if (attempt < MAX_RETRIES) {
+        const backoff = 800 * 2 ** attempt;
+        if (backoff <= MAX_BACKOFF_MS) {
+          await sleep(backoff + Math.floor(Math.random() * 300));
+          continue;
+        }
+      }
+      throw new Error(
+        err instanceof Error ? TEMPORARY_FAILURE_MESSAGE : "Request failed.",
+      );
+    }
 
     if (res.ok) {
       const data = await res.json();
@@ -99,11 +120,11 @@ async function generate(
     if (res.status === 429 && isQuotaExhausted(detail)) {
       throw new Error(QUOTA_MESSAGE);
     }
-    const transient = res.status === 429 || res.status === 503;
+    const transient = isTransientStatus(res.status);
 
     if (transient && attempt < MAX_RETRIES) {
       const suggested = suggestedDelayMs(res, detail);
-      // Exponential fallback (0.8s, 1.6s) with jitter when no hint is given.
+      // Exponential fallback (0.8s, 1.6s, 3.2s) with jitter when no hint is given.
       const backoff = suggested ?? 800 * 2 ** attempt;
       if (backoff <= MAX_BACKOFF_MS) {
         await sleep(backoff + Math.floor(Math.random() * 300));
@@ -113,6 +134,9 @@ async function generate(
 
     if (res.status === 429) {
       throw new Error(isQuotaExhausted(detail) ? QUOTA_MESSAGE : RATE_LIMIT_MESSAGE);
+    }
+    if (res.status >= 500) {
+      throw new Error(TEMPORARY_FAILURE_MESSAGE);
     }
     throw new Error(`Gemini error ${res.status}: ${detail}`);
   }

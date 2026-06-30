@@ -7,12 +7,19 @@ import { Bell, MessageSquare } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
 
-type Workflow = { id: string; title: string; updated_at: string };
+type Workflow = {
+  id: string;
+  conversationId: string;
+  title: string;
+  conversationTitle: string;
+  created_at: string;
+};
 
 // Same key the workflows page reads on mount to re-open a specific chat.
 const ACTIVE_KEY = "velocity_active_conversation";
+const WORKFLOWS_UPDATED_EVENT = "velocity:workflows-updated";
 
-// Attaches the Supabase access token so /api/conversations can identify the user.
+// Attaches the Supabase access token so workflow APIs can identify the user.
 async function authFetch(path: string): Promise<Response> {
   const supabase = getSupabase();
   const token = supabase
@@ -27,9 +34,9 @@ async function authFetch(path: string): Promise<Response> {
 // current list rather than wiping it on a transient error).
 async function fetchWorkflows(): Promise<Workflow[] | null> {
   try {
-    const res = await authFetch("/api/conversations");
+    const res = await authFetch("/api/workflows");
     const json = await res.json();
-    if (res.ok) return json.conversations ?? [];
+    if (res.ok) return json.workflows ?? [];
   } catch {
     // fall through
   }
@@ -94,11 +101,15 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
 
   // Re-fetch when the tab regains focus.
   useEffect(() => {
-    function onFocus() {
+    function refreshWorkflows() {
       void loadWorkflows();
     }
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("focus", refreshWorkflows);
+    window.addEventListener(WORKFLOWS_UPDATED_EVENT, refreshWorkflows);
+    return () => {
+      window.removeEventListener("focus", refreshWorkflows);
+      window.removeEventListener(WORKFLOWS_UPDATED_EVENT, refreshWorkflows);
+    };
   }, []);
 
   // Close the dropdown on outside click / Escape.
@@ -119,9 +130,10 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
   }, [open]);
 
   // Open a specific workflow in the workflows chat.
-  function openWorkflow(id: string) {
+  function openWorkflow(conversationId: string) {
     try {
-      localStorage.setItem(ACTIVE_KEY, id);
+      sessionStorage.setItem(ACTIVE_KEY, conversationId);
+      localStorage.removeItem(ACTIVE_KEY);
     } catch {
       // ignore storage errors
     }
@@ -183,11 +195,14 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
                       onDragStart={(e) => {
                         // Carry the conversation id so a drop target (e.g. the
                         // Monitoring JSON box) can load this workflow's source.
-                        e.dataTransfer.setData("application/x-velocity-conversation", w.id);
+                        e.dataTransfer.setData(
+                          "application/x-velocity-conversation",
+                          w.conversationId,
+                        );
                         e.dataTransfer.setData("text/plain", w.title);
                         e.dataTransfer.effectAllowed = "copy";
                       }}
-                      onClick={() => openWorkflow(w.id)}
+                      onClick={() => openWorkflow(w.conversationId)}
                       className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800"
                     >
                       <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
@@ -198,7 +213,9 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
                           {w.title}
                         </span>
                         <span className="text-xs text-neutral-500 dark:text-neutral-400 font-body">
-                          {timeAgo(w.updated_at)}
+                          {w.title === w.conversationTitle
+                            ? timeAgo(w.created_at)
+                            : `${w.conversationTitle} · ${timeAgo(w.created_at)}`}
                         </span>
                       </span>
                     </button>

@@ -15,6 +15,8 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { getSupabase } from "@/lib/supabase";
+
 type PlanApproach = {
   name?: string;
   bestFor?: string;
@@ -30,7 +32,12 @@ type PlanResult = {
   docTopics?: { title?: string; query?: string }[];
 };
 
-// The workflows chat reads this on mount to pre-fill the composer.
+type DeployState = {
+  tone: "ok" | "warn" | "error";
+  message: string;
+  workflowUrl?: string;
+};
+
 const PREFILL_KEY = "velocity_prefill_prompt";
 
 // Persist the planner's input + result so they survive navigating away.
@@ -44,6 +51,17 @@ const ytSearch = (q: string) =>
 const docSearch = (q: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
 
+async function authFetch(path: string, init?: RequestInit): Promise<Response> {
+  const supabase = getSupabase();
+  const token = supabase
+    ? (await supabase.auth.getSession()).data.session?.access_token
+    : undefined;
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init?.body) headers.set("Content-Type", "application/json");
+  return fetch(path, { ...init, headers });
+}
+
 export default function AIAssistantPage() {
   const router = useRouter();
   const [idea, setIdea] = useState("");
@@ -52,6 +70,10 @@ export default function AIAssistantPage() {
   const [plan, setPlan] = useState<PlanResult | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [deployingIdx, setDeployingIdx] = useState<number | null>(null);
+  const [deployStates, setDeployStates] = useState<Record<number, DeployState>>(
+    {},
+  );
 
   function copyPrompt(text: string, idx: number) {
     navigator.clipboard.writeText(text);
@@ -63,13 +85,14 @@ export default function AIAssistantPage() {
     setIdea("");
     setPlan(null);
     setPlanError("");
+    setDeployStates({});
+    setDeployingIdx(null);
   }
 
-  // Hand the build prompt to the Workflows (chats) section in the same tab;
-  // it opens a fresh chat with the prompt pre-filled.
   function buildInWorkflows(text: string) {
     try {
-      localStorage.setItem(PREFILL_KEY, text);
+      sessionStorage.setItem(PREFILL_KEY, text);
+      localStorage.removeItem(PREFILL_KEY);
     } catch {
       // ignore storage errors
     }
@@ -119,6 +142,8 @@ export default function AIAssistantPage() {
     setPlanLoading(true);
     setPlanError("");
     setPlan(null);
+    setDeployStates({});
+    setDeployingIdx(null);
     try {
       const res = await fetch("/api/plan-workflow", {
         method: "POST",
@@ -132,6 +157,79 @@ export default function AIAssistantPage() {
       setPlanError("Network error. Try again.");
     } finally {
       setPlanLoading(false);
+    }
+  }
+
+  async function deployToN8n(text: string, idx: number) {
+    if (!text.trim() || deployingIdx !== null) return;
+
+    setDeployingIdx(idx);
+    setDeployStates((current) => {
+      const next = { ...current };
+      delete next[idx];
+      return next;
+    });
+
+    try {
+      const res = await authFetch("/api/deploy-to-n8n", {
+        method: "POST",
+        body: JSON.stringify({ prompt: text }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        workflowUrl?: string;
+        activated?: boolean;
+        activationError?: string;
+      };
+
+      if (!res.ok) {
+        setDeployStates((current) => ({
+          ...current,
+          [idx]: {
+            tone: "error",
+            message: json.error ?? "Could not send the workflow to n8n.",
+          },
+        }));
+        return;
+      }
+
+      const workflowUrl =
+        typeof json.workflowUrl === "string" && json.workflowUrl
+          ? json.workflowUrl
+          : undefined;
+
+      if (workflowUrl) {
+        window.open(workflowUrl, "_blank", "noopener,noreferrer");
+      }
+
+      setDeployStates((current) => ({
+        ...current,
+        [idx]: json.activated
+          ? {
+              tone: "ok",
+              message: "Workflow created and activated in n8n.",
+              workflowUrl,
+            }
+          : {
+              tone: "warn",
+              message:
+                typeof json.activationError === "string" &&
+                json.activationError.trim()
+                  ? `Workflow created in n8n, but activation needs attention: ${json.activationError}`
+                  : "Workflow created in n8n. Open it there to finish setup.",
+              workflowUrl,
+            },
+      }));
+    } catch {
+      setDeployStates((current) => ({
+        ...current,
+        [idx]: {
+          tone: "error",
+          message: "Network error. Try again.",
+        },
+      }));
+    } finally {
+      setDeployingIdx((current) => (current === idx ? null : current));
     }
   }
 
@@ -210,11 +308,15 @@ export default function AIAssistantPage() {
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
                       Approaches
                     </h3>
-                    {plan.approaches.map((a, i) => (
-                      <div
-                        key={i}
-                        className="rounded-xl border border-border bg-card p-4"
-                      >
+                    {plan.approaches.map((a, i) => {
+                      const deployState = deployStates[i];
+                      const isDeploying = deployingIdx === i;
+
+                      return (
+                        <div
+                          key={i}
+                          className="rounded-xl border border-border bg-card p-4"
+                        >
                         <div className="flex items-baseline justify-between gap-3">
                           <p className="text-sm font-semibold text-foreground font-body">
                             {a.name ?? `Approach ${i + 1}`}
@@ -267,17 +369,58 @@ export default function AIAssistantPage() {
                             <p className="mt-2 whitespace-pre-wrap rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground font-body">
                               {a.buildPrompt}
                             </p>
-                            <button
-                              onClick={() => buildInWorkflows(a.buildPrompt!)}
-                              className="mt-2 inline-flex w-fit items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
-                            >
-                              <Wand2 className="h-4 w-4" />
-                              Build in Workflows
-                            </button>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <button
+                                onClick={() => buildInWorkflows(a.buildPrompt!)}
+                                className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted font-body"
+                              >
+                                <Wand2 className="h-4 w-4" />
+                                Build in Workflows
+                              </button>
+                              <button
+                                onClick={() => deployToN8n(a.buildPrompt!, i)}
+                                disabled={isDeploying}
+                                className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+                              >
+                                {isDeploying ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <ExternalLink className="h-4 w-4" />
+                                )}
+                                {isDeploying
+                                  ? "Sending to n8n…"
+                                  : "Execute in n8n"}
+                              </button>
+                            </div>
+                            {deployState && (
+                              <div
+                                className={`mt-2 text-xs font-body ${
+                                  deployState.tone === "error"
+                                    ? "text-red-500"
+                                    : deployState.tone === "warn"
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-emerald-600 dark:text-emerald-400"
+                                }`}
+                              >
+                                <p>{deployState.message}</p>
+                                {deployState.workflowUrl && (
+                                  <a
+                                    href={deployState.workflowUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="mt-1 inline-flex items-center gap-1 underline underline-offset-4"
+                                  >
+                                    Open in n8n
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </>
                 )}
               </div>

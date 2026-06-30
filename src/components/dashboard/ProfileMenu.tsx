@@ -1,18 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { Settings, Wallet, Users, HelpCircle, LogOut } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-
-type MenuLink = { label: string; href: string; icon: LucideIcon };
-
-const LINKS: MenuLink[] = [
-  { label: "Settings", href: "/dashboard/settings", icon: Settings },
-  { label: "Billing", href: "/dashboard/billing", icon: Wallet },
-  { label: "Team", href: "/dashboard/team", icon: Users },
-  { label: "Help", href: "/dashboard/help", icon: HelpCircle },
-];
+import { LogOut } from "lucide-react";
 
 export default function ProfileMenu({
   email,
@@ -71,23 +60,8 @@ export default function ProfileMenu({
             </span>
           </div>
 
-          {/* Links */}
-          <nav className="py-1">
-            {LINKS.map(({ label, href, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                onClick={() => setOpen(false)}
-                className="flex items-center gap-3 px-4 py-2.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-800 font-body"
-              >
-                <Icon className="h-4 w-4 text-neutral-400" />
-                {label}
-              </Link>
-            ))}
-          </nav>
-
           {/* Log out */}
-          <div className="border-t border-neutral-100 py-1 dark:border-neutral-800">
+          <div className="py-1">
             <button
               onClick={() => {
                 setOpen(false);

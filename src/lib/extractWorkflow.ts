@@ -20,22 +20,75 @@ function tryParse(str: string): unknown {
   }
 }
 
-// Find a workflow-shaped JSON string inside a single text blob.
-function pickWorkflowJson(s: string): string | null {
+function uniquePush(results: string[], seen: Set<string>, json: string) {
+  if (seen.has(json)) return;
+  seen.add(json);
+  results.push(json);
+}
+
+function collectJsonObjectSlices(s: string): string[] {
+  const slices: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+      continue;
+    }
+    if (ch === "}" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start !== -1) {
+        slices.push(s.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+
+  return slices;
+}
+
+// Find every workflow-shaped JSON string inside a single text blob.
+export function extractWorkflowJsonsFromContent(s: string): string[] {
+  const results: string[] = [];
+  const seen = new Set<string>();
   const trimmed = s.trim();
 
   const direct = tryParse(trimmed);
-  if (hasNodes(direct)) return trimmed;
+  if (hasNodes(direct)) uniquePush(results, seen, trimmed);
 
-  // The blob may have prose around the JSON — slice from the first { to the
-  // last } and try that.
-  const a = s.indexOf("{");
-  const b = s.lastIndexOf("}");
-  if (a !== -1 && b > a) {
-    const slice = s.slice(a, b + 1);
-    if (hasNodes(tryParse(slice))) return slice;
+  for (const slice of collectJsonObjectSlices(s)) {
+    if (hasNodes(tryParse(slice))) uniquePush(results, seen, slice);
   }
-  return null;
+
+  return results;
+}
+
+// Find the first workflow-shaped JSON string inside a single text blob.
+export function extractWorkflowJsonFromContent(s: string): string | null {
+  return extractWorkflowJsonsFromContent(s)[0] ?? null;
 }
 
 export function extractWorkflowJson(messages: Msg[]): string | null {
@@ -51,7 +104,7 @@ export function extractWorkflowJson(messages: Msg[]): string | null {
     candidates.push(m.content);
 
     for (const c of candidates) {
-      const json = pickWorkflowJson(c);
+      const json = extractWorkflowJsonFromContent(c);
       if (json) return json;
     }
   }
