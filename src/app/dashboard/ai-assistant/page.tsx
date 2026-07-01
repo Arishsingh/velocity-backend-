@@ -101,6 +101,13 @@ export default function AIAssistantPage() {
   async function deployToN8n(text: string, idx: number) {
     if (!text.trim() || deployingIdx !== null) return;
 
+    // Open the tab NOW, synchronously inside the click gesture, so Chrome's
+    // popup blocker allows it. We redirect it to the workflow once the deploy
+    // finishes (a window.open after the await would be blocked). No "noopener"
+    // here — that makes window.open return null and we need the handle to
+    // redirect it. We harden it below by clearing opener before navigating.
+    const n8nTab = window.open("about:blank", "_blank");
+
     setDeployingIdx(idx);
     setDeployStates((current) => {
       const next = { ...current };
@@ -121,6 +128,7 @@ export default function AIAssistantPage() {
       };
 
       if (!res.ok) {
+        n8nTab?.close();
         setDeployStates((current) => ({
           ...current,
           [idx]: {
@@ -136,8 +144,20 @@ export default function AIAssistantPage() {
           ? json.workflowUrl
           : undefined;
 
-      if (workflowUrl) {
+      if (workflowUrl && n8nTab) {
+        // Sever the opener link (security) then send the tab to the workflow —
+        // opens in Chrome directly, no manual click needed.
+        try {
+          n8nTab.opener = null;
+        } catch {
+          // some browsers make opener read-only; safe to ignore
+        }
+        n8nTab.location.href = workflowUrl;
+      } else if (workflowUrl) {
+        // Fallback if the pre-open was blocked entirely.
         window.open(workflowUrl, "_blank", "noopener,noreferrer");
+      } else {
+        n8nTab?.close();
       }
 
       setDeployStates((current) => ({
@@ -159,6 +179,7 @@ export default function AIAssistantPage() {
             },
       }));
     } catch {
+      n8nTab?.close();
       setDeployStates((current) => ({
         ...current,
         [idx]: {
