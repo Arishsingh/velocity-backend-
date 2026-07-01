@@ -81,6 +81,13 @@ RUNTIME EFFICIENCY (about how the workflow RUNS, never about cutting steps)
 DOCUMENTATION
 - Add 2-3 n8n-nodes-base.stickyNote nodes (typeVersion 1) like official templates: one "Setup / Try it out" note plus notes for the main sections. Params: {"content":"## Heading\\nshort markdown","width":320,"height":240,"color":<1-7>}, positioned near what they describe. Sticky notes are NOT in connections.
 
+IMPORT SAFETY — these prevent the two most common load errors ("Could not find property option" and "Could not find workflow"):
+- typeVersion: use 1 for simple core nodes (manualTrigger, set, if, code, stickyNote, webhook, respondToWebhook, scheduleTrigger, httpRequest) unless you specifically need a newer version's fields — and if you raise it, make the parameters match that exact version. A wrong typeVersion loads a different parameter schema and breaks with "Could not find property option".
+- Do NOT emit resource-locator objects ({"__rl":true,"mode":...,"value":...}). Their mode/value pairs are the #1 cause of "Could not find property option". For an id/name/channel/sheet reference, use a PLAIN string or expression instead, e.g. "channel":"#general", "documentId":"={{$json.sheetId}}".
+- Do NOT invent option values: for any parameter that is a dropdown (resource, operation, authentication, mode, etc.), use only values you are certain exist for that node+typeVersion. If unsure, use an httpRequest node against the service's REST API instead.
+- NEVER reference another workflow you don't have a real id for. Do not emit n8n-nodes-base.executeWorkflow / executeWorkflowTrigger / toolWorkflow nodes with a made-up workflowId — that causes "Could not find workflow". Build the logic inline instead.
+- Credentials: emit at most a "credentials" placeholder object; never fabricate a real credential id.
+
 OUTPUT VALIDITY
 - Strictly valid JSON: double quotes, no comments, no trailing commas.`;
 
