@@ -1,5 +1,15 @@
 export const GEMINI_MODEL = "gemini-3-flash-preview";
 
+// Tried in order when the primary model returns a quota-exhausted 429. Preview
+// models have a tiny free-tier daily allowance (gemini-3-flash-preview = 20
+// req/day), so once it's spent we transparently fall back to a stable model
+// that still has quota — the app keeps working without billing. The quota 429
+// returns instantly, so failover adds only one quick round-trip.
+const FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+
+// Signals the primary/fallback loop to try the next model.
+class QuotaExhaustedError extends Error {}
+
 // Rate limiting lives in src/lib/rateLimit.ts (Redis-backed, applied per route
 // with a user/IP scope) so it works across instances and restarts.
 
@@ -58,11 +68,14 @@ function suggestedDelayMs(res: Response, body: string): number | null {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function generate(
+// Try one model. Throws QuotaExhaustedError when that model's quota is spent so
+// the caller can fail over to the next model.
+async function generateWithModel(
+  model: string,
   contents: GeminiContent[],
   maxTokens: number,
   temperature: number,
-  jsonMode = false,
+  jsonMode: boolean,
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set.");
@@ -75,7 +88,7 @@ async function generate(
     maxOutputTokens: maxTokens,
     temperature,
   };
-  if (jsonMode && !GEMINI_MODEL.startsWith("gemma")) {
+  if (jsonMode && !model.startsWith("gemma")) {
     generationConfig.responseMimeType = "application/json";
   }
 
@@ -83,7 +96,7 @@ async function generate(
     let res: Response;
     try {
       res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
           headers: {
@@ -116,9 +129,9 @@ async function generate(
     }
 
     const detail = await res.text();
-    // Quota exhaustion won't clear by retrying — fail fast with a clear message.
+    // Quota exhaustion won't clear by retrying — fail over to the next model.
     if (res.status === 429 && isQuotaExhausted(detail)) {
-      throw new Error(QUOTA_MESSAGE);
+      throw new QuotaExhaustedError(QUOTA_MESSAGE);
     }
     const transient = isTransientStatus(res.status);
 
@@ -133,13 +146,40 @@ async function generate(
     }
 
     if (res.status === 429) {
-      throw new Error(isQuotaExhausted(detail) ? QUOTA_MESSAGE : RATE_LIMIT_MESSAGE);
+      if (isQuotaExhausted(detail)) throw new QuotaExhaustedError(QUOTA_MESSAGE);
+      throw new Error(RATE_LIMIT_MESSAGE);
     }
     if (res.status >= 500) {
       throw new Error(TEMPORARY_FAILURE_MESSAGE);
     }
     throw new Error(`Gemini error ${res.status}: ${detail}`);
   }
+}
+
+async function generate(
+  contents: GeminiContent[],
+  maxTokens: number,
+  temperature: number,
+  jsonMode = false,
+): Promise<string> {
+  const models = [GEMINI_MODEL, ...FALLBACK_MODELS];
+  let lastQuota: QuotaExhaustedError | null = null;
+
+  for (const model of models) {
+    try {
+      return await generateWithModel(model, contents, maxTokens, temperature, jsonMode);
+    } catch (err) {
+      // Only a spent quota triggers failover; every other error is terminal.
+      if (err instanceof QuotaExhaustedError) {
+        lastQuota = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  // All models exhausted their quota.
+  throw lastQuota ?? new Error(QUOTA_MESSAGE);
 }
 
 // Fold the system prompt into the first user turn (this wrapper sends the
