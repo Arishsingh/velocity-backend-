@@ -107,11 +107,21 @@ async function n8nFetch(path: string, init?: RequestInit): Promise<Response> {
     headers.set("Content-Type", "application/json");
   }
 
-  return fetch(`${base}${path}`, {
-    ...init,
-    headers,
-    cache: "no-store",
-  });
+  try {
+    return await fetch(`${base}${path}`, {
+      ...init,
+      headers,
+      cache: "no-store",
+    });
+  } catch {
+    // A raw fetch throw here ("fetch failed") means we never reached n8n —
+    // it's down, the URL is wrong, or nothing is listening on that port.
+    // Surface an actionable message instead of the cryptic undici error.
+    throw new N8nApiError(
+      `Could not reach n8n at ${base.replace(/\/api\/v\d+$/i, "")}. Make sure n8n is running and N8N_API_BASE_URL is correct.`,
+      502,
+    );
+  }
 }
 
 function sanitizeWorkflow(
