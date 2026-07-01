@@ -59,6 +59,7 @@ export async function POST(req: Request) {
     .from("conversations")
     .select("id")
     .eq("id", conversationId)
+    .eq("user_id", auth.userId)
     .maybeSingle();
 
   if (convoError) {

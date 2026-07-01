@@ -1,52 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { geminiJson, hasGemini } from "@/lib/gemini";
+import { parseModelJson } from "@/lib/parseModelJson";
 import { checkRateLimit, clientIp } from "@/lib/rateLimit";
-
-function extractJson(s: string): string {
-  const fenced = s.replace(/```(?:json)?/gi, "").trim();
-  const a = fenced.indexOf("{");
-  const b = fenced.lastIndexOf("}");
-  return a !== -1 && b !== -1 ? fenced.slice(a, b + 1) : fenced;
-}
-
-// Best-effort repair of a truncated JSON object: close an unterminated string
-// and any open brackets so a cut-off response can still be parsed.
-function repairJson(s: string): string {
-  let str = s;
-  let inStr = false;
-  let esc = false;
-  const stack: string[] = [];
-  for (const ch of str) {
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{") stack.push("}");
-    else if (ch === "[") stack.push("]");
-    else if (ch === "}" || ch === "]") stack.pop();
-  }
-  if (inStr) str += '"';
-  str = str.replace(/,\s*$/, "");
-  while (stack.length) str += stack.pop();
-  return str;
-}
-
-function parseGuide(text: string): Record<string, unknown> | null {
-  const cleaned = extractJson(text);
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    try {
-      return JSON.parse(repairJson(cleaned));
-    } catch {
-      return null;
-    }
-  }
-}
 
 export const maxDuration = 60;
 
@@ -95,7 +51,7 @@ export async function POST(req: Request) {
       maxTokens: 8000,
     });
 
-    const data = parseGuide(text);
+    const data = parseModelJson<Record<string, unknown>>(text);
     if (!data) {
       return NextResponse.json(
         { error: "The model returned an unexpected format. Try again." },

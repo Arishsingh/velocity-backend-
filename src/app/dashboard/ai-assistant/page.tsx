@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Sparkles,
@@ -16,21 +16,15 @@ import {
 } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
-
-type PlanApproach = {
-  name?: string;
-  bestFor?: string;
-  steps?: string[];
-  tradeoffs?: string;
-  buildPrompt?: string;
-};
-
-type PlanResult = {
-  summary?: string;
-  approaches?: PlanApproach[];
-  videoQueries?: string[];
-  docTopics?: { title?: string; query?: string }[];
-};
+import {
+  clearPlan,
+  getPlanServerSnapshot,
+  getPlanSnapshot,
+  hydratePlanStore,
+  setIdea as setStoreIdea,
+  startPlan,
+  subscribePlan,
+} from "@/lib/planStore";
 
 type DeployState = {
   tone: "ok" | "warn" | "error";
@@ -39,10 +33,6 @@ type DeployState = {
 };
 
 const PREFILL_KEY = "velocity_prefill_prompt";
-
-// Persist the planner's input + result so they survive navigating away.
-const STORAGE_IDEA = "velocity_planner_idea";
-const STORAGE_PLAN = "velocity_planner_result";
 
 // Build guaranteed-working reference links from the model's search phrases
 // (we never let the model emit raw URLs — those would be hallucinated).
@@ -64,11 +54,11 @@ async function authFetch(path: string, init?: RequestInit): Promise<Response> {
 
 export default function AIAssistantPage() {
   const router = useRouter();
-  const [idea, setIdea] = useState("");
-  const [planLoading, setPlanLoading] = useState(false);
-  const [planError, setPlanError] = useState("");
-  const [plan, setPlan] = useState<PlanResult | null>(null);
-  const [hydrated, setHydrated] = useState(false);
+  // Planner state lives in a module-level store so the request keeps running
+  // even after this page unmounts (e.g. the user navigates to another route).
+  const { idea, loading: planLoading, error: planError, plan } =
+    useSyncExternalStore(subscribePlan, getPlanSnapshot, getPlanServerSnapshot);
+  const setIdea = setStoreIdea;
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [deployingIdx, setDeployingIdx] = useState<number | null>(null);
   const [deployStates, setDeployStates] = useState<Record<number, DeployState>>(
@@ -82,9 +72,7 @@ export default function AIAssistantPage() {
   }
 
   function clearAll() {
-    setIdea("");
-    setPlan(null);
-    setPlanError("");
+    clearPlan();
     setDeployStates({});
     setDeployingIdx(null);
   }
@@ -99,65 +87,15 @@ export default function AIAssistantPage() {
     router.push("/dashboard/workflows");
   }
 
-  // Restore a previously saved session. Deferred to a post-mount tick to avoid
-  // SSR/hydration mismatch.
+  // Restore a previously saved session from storage into the store (idempotent).
   useEffect(() => {
-    const id = setTimeout(() => {
-      try {
-        const savedIdea = localStorage.getItem(STORAGE_IDEA);
-        if (savedIdea) setIdea(savedIdea);
-        const savedPlan = localStorage.getItem(STORAGE_PLAN);
-        if (savedPlan) setPlan(JSON.parse(savedPlan));
-      } catch {
-        // ignore storage / parse errors
-      }
-      setHydrated(true);
-    }, 0);
-    return () => clearTimeout(id);
+    hydratePlanStore();
   }, []);
 
-  // Save the input + result as they change (after the initial restore).
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      if (idea) localStorage.setItem(STORAGE_IDEA, idea);
-      else localStorage.removeItem(STORAGE_IDEA);
-    } catch {
-      // ignore storage errors
-    }
-  }, [idea, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      if (plan) localStorage.setItem(STORAGE_PLAN, JSON.stringify(plan));
-      else localStorage.removeItem(STORAGE_PLAN);
-    } catch {
-      // ignore storage errors
-    }
-  }, [plan, hydrated]);
-
-  async function makePlan() {
-    if (!idea.trim() || planLoading) return;
-    setPlanLoading(true);
-    setPlanError("");
-    setPlan(null);
+  function makePlan() {
     setDeployStates({});
     setDeployingIdx(null);
-    try {
-      const res = await fetch("/api/plan-workflow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: idea }),
-      });
-      const json = await res.json();
-      if (!res.ok) setPlanError(json.error ?? "Planning failed.");
-      else setPlan(json);
-    } catch {
-      setPlanError("Network error. Try again.");
-    } finally {
-      setPlanLoading(false);
-    }
+    void startPlan();
   }
 
   async function deployToN8n(text: string, idx: number) {

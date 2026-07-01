@@ -426,7 +426,7 @@ export default function DashboardPage() {
                     Peak day
                   </p>
                   <p className="mt-2 text-xl font-semibold text-foreground font-body">
-                    {peakDay.label || "--"}
+                    {peakDay.count > 0 ? peakDay.label : "--"}
                   </p>
                 </div>
                 <div>

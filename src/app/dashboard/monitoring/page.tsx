@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   Loader2,
@@ -14,24 +14,18 @@ import {
 
 import { getSupabase } from "@/lib/supabase";
 import { extractWorkflowJson } from "@/lib/extractWorkflow";
-
-type Severity = "error" | "warning";
-type Status = "error" | "warning" | "healthy";
-
-type Issue = {
-  node?: string | null;
-  nodeType?: string | null;
-  severity?: Severity;
-  cause?: string;
-  fix?: string;
-  patch?: string | null;
-};
-
-type Analysis = {
-  status?: Status;
-  summary?: string;
-  issues?: Issue[];
-};
+import {
+  clearAnalysis,
+  getAnalysisServerSnapshot,
+  getAnalysisSnapshot,
+  hydrateAnalysisStore,
+  setAnalysisError,
+  setWorkflow as setStoreWorkflow,
+  startAnalysis,
+  subscribeAnalysis,
+  type Severity,
+  type Status,
+} from "@/lib/analysisStore";
 
 const STATUS_META: Record<
   Status,
@@ -54,21 +48,6 @@ const STATUS_META: Record<
   },
 };
 
-// Persist the Monitoring page's own input + result so they survive navigating
-// away and back.
-const STORAGE_WF = "velocity_monitoring_workflow";
-const STORAGE_ANALYSIS = "velocity_monitoring_analysis";
-
-function isTransientAnalysisFailure(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const summary = (value as { summary?: unknown }).summary;
-  if (typeof summary !== "string") return false;
-  return (
-    summary.includes("Couldn't parse the analysis response") ||
-    summary.includes("The analysis returned an unexpected shape")
-  );
-}
-
 // Attaches the Supabase access token so /api/conversations can identify the user.
 async function authFetch(path: string): Promise<Response> {
   const supabase = getSupabase();
@@ -82,72 +61,28 @@ async function authFetch(path: string): Promise<Response> {
 
 
 export default function MonitoringPage() {
-  const [workflow, setWorkflow] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  // Analysis state lives in a module-level store so the request keeps running
+  // even after this page unmounts (e.g. the user navigates to another route).
+  const { workflow, loading, error, analysis } = useSyncExternalStore(
+    subscribeAnalysis,
+    getAnalysisSnapshot,
+    getAnalysisServerSnapshot,
+  );
+  const setWorkflow = setStoreWorkflow;
   const [dragging, setDragging] = useState(false);
-  const [hydrated, setHydrated] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  // Restore only this page's own saved session (no auto-prefill from other
-  // pages). Deferred to a post-mount tick to avoid SSR/hydration mismatch.
+  // Restore a previously saved session into the store (idempotent).
   useEffect(() => {
-    const id = setTimeout(() => {
-      try {
-        const savedWf = localStorage.getItem(STORAGE_WF);
-        if (savedWf) setWorkflow(savedWf);
-
-        const savedAnalysis = localStorage.getItem(STORAGE_ANALYSIS);
-        if (savedAnalysis) {
-          const parsed = JSON.parse(savedAnalysis);
-          if (!isTransientAnalysisFailure(parsed)) {
-            setAnalysis(parsed);
-          } else {
-            localStorage.removeItem(STORAGE_ANALYSIS);
-          }
-        }
-      } catch {
-        // ignore storage / parse errors
-      }
-      setHydrated(true);
-    }, 0);
-    return () => clearTimeout(id);
+    hydrateAnalysisStore();
   }, []);
-
-  // Save the input as it changes (after the initial restore).
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      if (workflow) localStorage.setItem(STORAGE_WF, workflow);
-      else localStorage.removeItem(STORAGE_WF);
-    } catch {
-      // ignore storage errors
-    }
-  }, [workflow, hydrated]);
-
-  // Save the analysis result so it's still there when you return.
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      if (analysis && !isTransientAnalysisFailure(analysis)) {
-        localStorage.setItem(STORAGE_ANALYSIS, JSON.stringify(analysis));
-      } else {
-        localStorage.removeItem(STORAGE_ANALYSIS);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [analysis, hydrated]);
 
   function loadFile(file: File) {
     file.text().then(setWorkflow);
   }
 
   function clearAll() {
-    setWorkflow("");
-    setAnalysis(null);
-    setError("");
+    clearAnalysis();
     if (fileInput.current) fileInput.current.value = "";
   }
 
@@ -158,19 +93,19 @@ export default function MonitoringPage() {
 
   // Load a workflow dragged from the "My workflows" bell into the textarea.
   async function loadFromConversation(id: string) {
-    setError("");
+    setAnalysisError("");
     try {
       const res = await authFetch(`/api/conversations/${id}`);
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error ?? "Could not load that workflow.");
+        setAnalysisError(json.error ?? "Could not load that workflow.");
         return;
       }
       const wf = extractWorkflowJson(json.messages ?? []);
       if (wf) setWorkflow(wf);
-      else setError("That workflow has no JSON to analyze yet.");
+      else setAnalysisError("That workflow has no JSON to analyze yet.");
     } catch {
-      setError("Network error loading the workflow.");
+      setAnalysisError("Network error loading the workflow.");
     }
   }
 
@@ -196,25 +131,9 @@ export default function MonitoringPage() {
     setDragging(false);
   }
 
-  async function analyze() {
-    if (!workflow.trim() || loading) return;
-    setLoading(true);
-    setError("");
-    setAnalysis(null);
-    try {
-      const res = await fetch("/api/analyze-workflow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workflow }),
-      });
-      const json = await res.json();
-      if (!res.ok) setError(json.error ?? "Analysis failed.");
-      else setAnalysis(json);
-    } catch {
-      setError("Network error. Try again.");
-    } finally {
-      setLoading(false);
-    }
+  function analyze() {
+    // Fire-and-forget: the store owns the request so it survives navigating away.
+    void startAnalysis();
   }
 
   const status: Status = analysis?.status ?? "healthy";

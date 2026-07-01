@@ -1,5 +1,6 @@
 import { geminiJson } from "@/lib/gemini";
 import { GENERATE_SYSTEM } from "@/lib/n8nPrompt";
+import { parseModelJson } from "@/lib/parseModelJson";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -29,13 +30,6 @@ function isRecord(value: unknown): value is JsonRecord {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-function extractJson(text: string): string {
-  const fenced = text.replace(/```(?:json)?/gi, "").trim();
-  const start = fenced.indexOf("{");
-  const end = fenced.lastIndexOf("}");
-  return start !== -1 && end !== -1 ? fenced.slice(start, end + 1) : fenced;
-}
-
 function hasWorkflowShape(value: unknown): value is GeneratedWorkflow {
   if (!isRecord(value)) return false;
   const workflow = value.workflow;
@@ -52,10 +46,8 @@ export async function generateWorkflowFromPrompt(
     maxTokens: 16000,
   });
 
-  let data: unknown;
-  try {
-    data = JSON.parse(extractJson(text));
-  } catch {
+  const data = parseModelJson(text);
+  if (data === null) {
     throw new WorkflowGenerationError(
       "The model returned an unexpected format. Try rephrasing.",
       502,

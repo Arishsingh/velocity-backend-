@@ -36,6 +36,7 @@ export async function GET(req: Request) {
   const { data: conversations, error: convoError } = await auth.db
     .from("conversations")
     .select("id, title")
+    .eq("user_id", auth.userId)
     .order("updated_at", { ascending: false });
 
   if (convoError) {

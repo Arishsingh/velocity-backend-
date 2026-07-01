@@ -902,7 +902,7 @@ export default function ExecutionsPage() {
               aria-pressed={moveMode}
               className={`grid h-9 w-9 place-items-center rounded-lg border transition-colors ${
                 moveMode
-                  ? "border-accent bg-accent text-white"
+                  ? "border-accent bg-accent text-accent-foreground"
                   : "border-border bg-card text-muted-foreground hover:bg-muted"
               }`}
             >
@@ -944,7 +944,7 @@ export default function ExecutionsPage() {
           <button
             onClick={run}
             disabled={running}
-            className="absolute bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-white shadow-lg transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
+            className="absolute bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-medium text-accent-foreground shadow-lg transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
           >
             {running ? (
               <Loader2 className="h-4 w-4 animate-spin" />

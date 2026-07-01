@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -25,8 +25,15 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
 import { getSupabase } from "@/lib/supabase";
+import {
+  getGenerationServerVersion,
+  getGenerationVersion,
+  isGenerating,
+  onChatResult,
+  sendChat,
+  subscribeGeneration,
+} from "@/lib/chatGenerationStore";
 
 type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
 
@@ -507,9 +514,15 @@ export default function WorkflowsChat() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
-  // Which conversation is currently generating (null = none). Per-conversation
-  // so you can switch chats while one is still "Thinking…".
-  const [loadingConvId, setLoadingConvId] = useState<string | null>(null);
+  // Generation state lives in a module-level store, so a reply keeps generating
+  // (and surfaces on return) even after this page unmounts. Per-conversation, so
+  // you can switch chats while one is still "Thinking…". The version subscription
+  // just triggers re-renders; isGenerating() reads the live set.
+  const generationVersion = useSyncExternalStore(
+    subscribeGeneration,
+    getGenerationVersion,
+    getGenerationServerVersion,
+  );
   const [loadingHistory, setLoadingHistory] = useState(false);
   // Latest active conversation id, for routing an async reply to the right chat.
   const activeIdRef = useRef<string | null>(null);
@@ -550,7 +563,7 @@ export default function WorkflowsChat() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, loadingConvId]);
+  }, [messages, generationVersion]);
 
   // Load the conversation list on mount, then re-open the last-active chat so
   // it survives a reload / hot reload.
@@ -618,7 +631,8 @@ export default function WorkflowsChat() {
               const r = await authFetch(`/api/conversations/${handoffChatId}`);
               const j = await r.json();
               if (r.ok) {
-                setMessages(
+                reconcileServerMessages(
+                  handoffChatId,
                   (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
                     role: m.role,
                     content: m.content,
@@ -626,7 +640,7 @@ export default function WorkflowsChat() {
                 );
               }
             } finally {
-              setLoadingHistory(false);
+              if (activeIdRef.current === handoffChatId) setLoadingHistory(false);
             }
             return;
           }
@@ -725,7 +739,8 @@ export default function WorkflowsChat() {
             const r = await authFetch(`/api/conversations/${target}`);
             const j = await r.json();
             if (r.ok) {
-              setMessages(
+              reconcileServerMessages(
+                target,
                 (j.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
                   role: m.role,
                   content: m.content,
@@ -736,7 +751,7 @@ export default function WorkflowsChat() {
             // Always clear the spinner, even if the restore request throws
             // (e.g. a stale session token) — otherwise the chat is stuck on
             // "Loading…" and never opens.
-            setLoadingHistory(false);
+            if (activeIdRef.current === target) setLoadingHistory(false);
           }
         }
       } catch {
@@ -745,6 +760,19 @@ export default function WorkflowsChat() {
       }
     })();
   }, []);
+
+  // Apply a server message refetch without clobbering the live view. Two races
+  // this guards, both triggered by switching between chats that are generating:
+  //  1. Wrong-chat clobber — the fetch resolves after the user switched away;
+  //     without the guard it would splat one chat's messages into another.
+  //  2. Reply shrink-clobber — a generation's reply was appended while the fetch
+  //     was in flight, so the (older) server snapshot lacks it; replacing would
+  //     make the just-arrived workflow flicker away. Never shrink below what's
+  //     shown; once the server catches up (equal length) it becomes canonical.
+  function reconcileServerMessages(id: string, serverMsgs: Msg[]) {
+    if (activeIdRef.current !== id) return;
+    setMessages((current) => (serverMsgs.length < current.length ? current : serverMsgs));
+  }
 
   // Move a conversation to the top of the list after a new message.
   function bumpConversation(id: string) {
@@ -755,6 +783,21 @@ export default function WorkflowsChat() {
       return [{ ...found, updated_at: new Date().toISOString() }, ...rest];
     });
   }
+
+  // A generation that finishes (in this or any other mounted state) delivers its
+  // reply here. Update the visible chat only if we're still viewing that
+  // conversation; otherwise the store has already cached it for when we return.
+  useEffect(() => {
+    return onChatResult((result) => {
+      if (result.ok) bumpConversation(result.convId);
+      if (activeIdRef.current !== result.convId) return;
+      if (result.ok) {
+        setMessages((m) => [...m, { role: "assistant", content: result.reply }]);
+      } else {
+        setError(result.error);
+      }
+    });
+  }, []);
 
   function newChat() {
     setActiveId(null);
@@ -782,20 +825,23 @@ export default function WorkflowsChat() {
       const res = await authFetch(`/api/conversations/${id}`);
       const json = await res.json();
       if (res.ok) {
-        setMessages(
+        reconcileServerMessages(
+          id,
           (json.messages ?? []).map((m: { role: Msg["role"]; content: string }) => ({
             role: m.role,
             content: m.content,
           })),
         );
-      } else if (!cached) {
+      } else if (!cached && activeIdRef.current === id) {
         setError(json.error ?? "Could not load this chat.");
         setMessages([]);
       }
     } catch {
-      if (!cached) setError("Network error. Try again.");
+      if (!cached && activeIdRef.current === id) setError("Network error. Try again.");
     } finally {
-      setLoadingHistory(false);
+      // Only clear the spinner if we're still on this chat; another chat we
+      // switched to owns the flag now.
+      if (activeIdRef.current === id) setLoadingHistory(false);
     }
   }
 
@@ -816,7 +862,7 @@ export default function WorkflowsChat() {
   async function send(text: string) {
     const content = text.trim();
     // Block only a double-send within the SAME active chat; other chats stay usable.
-    if (!content || (loadingConvId !== null && loadingConvId === activeId)) return;
+    if (!content || isGenerating(activeId)) return;
 
     // Create a conversation on the first message of a new chat.
     let convId = activeId;
@@ -845,53 +891,23 @@ export default function WorkflowsChat() {
     setInput("");
     resetComposerHeight();
     setError("");
-    setLoadingConvId(convId);
 
-    try {
-      const res = await authFetch("/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ conversationId: convId, content }),
-      });
-      const json = await res.json();
-      // Only touch the visible messages/error if the user is still on this chat
-      // (they may have switched away while it was generating — the reply is
-      // persisted server-side and will reappear when they return).
-      const stillViewing = activeIdRef.current === convId;
-      if (!res.ok) {
-        if (stillViewing) setError(json.error ?? "Something went wrong.");
-      } else {
-        bumpConversation(convId);
-        const reply: string = json.reply ?? "";
-        const workflowJson =
-          splitContent(reply)
-            .filter((segment): segment is Extract<Segment, { type: "code" }> => segment.type === "code")
-            .map((segment) => extractWorkflowJsonFromContent(segment.code))
-            .find((json): json is string => !!json) ?? extractWorkflowJsonFromContent(reply);
-        // Persist the workflow JSON so other pages can pick it up.
-        if (workflowJson) {
-          try {
-            localStorage.setItem("velocity_last_workflow", workflowJson);
-          } catch {
-            // ignore storage errors
-          }
-          notifyWorkflowsUpdated();
-        }
-        if (stillViewing) {
-          setMessages((m) => [...m, { role: "assistant", content: reply }]);
-        }
-      }
-    } catch {
-      if (activeIdRef.current === convId) setError("Network error. Try again.");
-    } finally {
-      setLoadingConvId((cur) => (cur === convId ? null : cur));
-    }
+    // Fire-and-forget: the store owns the request so it survives navigating away.
+    // The reply arrives via the onChatResult subscription above.
+    sendChat(convId, content);
   }
 
-  // Is the currently-viewed chat generating?
-  const activeLoading = loadingConvId !== null && loadingConvId === activeId;
+  // Is the currently-viewed chat generating? (read from the store; the
+  // generationVersion subscription keeps this fresh)
+  void generationVersion;
+  const activeLoading = isGenerating(activeId);
   const hasComposerDraft = input.trim().length > 0;
   const showDraftPreview =
     messages.length === 0 && hasComposerDraft && activeId !== null && !activeLoading;
+  // An open conversation with nothing to show yet — render a friendly hint
+  // instead of a blank void with the composer stranded at the bottom.
+  const showEmptyChat =
+    messages.length === 0 && !activeLoading && !showDraftPreview && !error;
 
   const Composer = (
     <div className="flex items-end gap-1 rounded-3xl border border-border bg-card px-2 py-1.5 shadow-[0_8px_30px_-14px_rgba(0,0,0,0.15)]">
@@ -1008,6 +1024,16 @@ export default function WorkflowsChat() {
             )}
             {error && (
               <p className="text-center text-sm text-red-500 font-body">{error}</p>
+            )}
+            {showEmptyChat && (
+              <div className="grid min-h-[50vh] place-items-center text-center">
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <MessageSquare className="h-6 w-6 opacity-60" />
+                  <p className="text-sm font-body">
+                    Describe the automation you want to build to get started.
+                  </p>
+                </div>
+              </div>
             )}
           </div>
         </div>

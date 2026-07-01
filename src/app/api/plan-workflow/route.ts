@@ -1,14 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { geminiJson, hasGemini } from "@/lib/gemini";
+import { parseModelJson } from "@/lib/parseModelJson";
 import { checkRateLimit, clientIp } from "@/lib/rateLimit";
-
-function extractJson(s: string): string {
-  const fenced = s.replace(/```(?:json)?/gi, "").trim();
-  const a = fenced.indexOf("{");
-  const b = fenced.lastIndexOf("}");
-  return a !== -1 && b !== -1 ? fenced.slice(a, b + 1) : fenced;
-}
 
 export const maxDuration = 60;
 
@@ -67,10 +61,8 @@ export async function POST(req: Request) {
   try {
     const text = await geminiJson({ system: SYSTEM, user: prompt, maxTokens: 8000 });
 
-    let data;
-    try {
-      data = JSON.parse(extractJson(text));
-    } catch {
+    const data = parseModelJson<Record<string, unknown>>(text);
+    if (!data || typeof data !== "object" || !Array.isArray(data.approaches)) {
       return NextResponse.json(
         { error: "The model returned an unexpected format. Try rephrasing." },
         { status: 502 }

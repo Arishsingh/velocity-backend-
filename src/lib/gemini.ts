@@ -1,4 +1,4 @@
-export const GEMINI_MODEL = "gemma-4-31b-it";
+export const GEMINI_MODEL = "gemini-3-flash-preview";
 
 // Rate limiting lives in src/lib/rateLimit.ts (Redis-backed, applied per route
 // with a user/IP scope) so it works across instances and restarts.

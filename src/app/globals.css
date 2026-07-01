@@ -78,16 +78,16 @@
   --muted: hsl(0 0% 96%);
   --muted-foreground: hsl(184 5% 55%);
 
-  --accent: hsl(239 84% 67%);
-  --accent-foreground: hsl(0 0% 100%);
+  --accent: hsl(0 0% 100%);
+  --accent-foreground: hsl(210 14% 17%);
 
   --destructive: hsl(0 72% 51%);
 
   --border: hsl(0 0% 90%);
   --input: hsl(0 0% 90%);
-  --ring: hsl(239 84% 67%);
+  --ring: hsl(0 0% 100%);
 
-  --chart-1: hsl(239 84% 67%);
+  --chart-1: hsl(0 0% 100%);
   --chart-2: hsl(210 14% 17%);
   --chart-3: hsl(184 5% 55%);
   --chart-4: hsl(0 0% 90%);
@@ -100,7 +100,7 @@
   --sidebar-accent: hsl(0 0% 96%);
   --sidebar-accent-foreground: hsl(210 14% 17%);
   --sidebar-border: hsl(0 0% 90%);
-  --sidebar-ring: hsl(239 84% 67%);
+  --sidebar-ring: hsl(0 0% 100%);
 
   --shadow-dashboard: 0 25px 80px -12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
@@ -126,16 +126,16 @@
   --muted: hsl(0 0% 16%);
   --muted-foreground: hsl(0 0% 62%);
 
-  --accent: hsl(239 84% 67%);
-  --accent-foreground: hsl(0 0% 100%);
+  --accent: hsl(0 0% 100%);
+  --accent-foreground: hsl(210 14% 17%);
 
   --destructive: hsl(0 72% 55%);
 
   --border: hsl(0 0% 20%);
   --input: hsl(0 0% 20%);
-  --ring: hsl(239 84% 67%);
+  --ring: hsl(0 0% 100%);
 
-  --chart-1: hsl(239 84% 67%);
+  --chart-1: hsl(0 0% 100%);
   --chart-2: hsl(0 0% 90%);
   --chart-3: hsl(0 0% 62%);
   --chart-4: hsl(0 0% 30%);
@@ -148,7 +148,7 @@
   --sidebar-accent: hsl(0 0% 17%);
   --sidebar-accent-foreground: hsl(0 0% 95%);
   --sidebar-border: hsl(0 0% 20%);
-  --sidebar-ring: hsl(239 84% 67%);
+  --sidebar-ring: hsl(0 0% 100%);
 
   --shadow-dashboard: 0 25px 80px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
@@ -184,14 +184,14 @@
   --muted: hsl(0 0% 96%);
   --muted-foreground: hsl(184 5% 55%);
 
-  --accent: hsl(239 84% 67%);
-  --accent-foreground: hsl(0 0% 100%);
+  --accent: hsl(0 0% 100%);
+  --accent-foreground: hsl(210 14% 17%);
 
   --destructive: hsl(0 72% 51%);
 
   --border: hsl(0 0% 90%);
   --input: hsl(0 0% 90%);
-  --ring: hsl(239 84% 67%);
+  --ring: hsl(0 0% 100%);
 
   --shadow-dashboard: 0 25px 80px -12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.06);
 }

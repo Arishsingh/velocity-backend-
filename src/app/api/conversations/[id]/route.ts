@@ -18,6 +18,7 @@ export async function GET(req: Request, { params }: Ctx) {
     .from("conversations")
     .select("id, title")
     .eq("id", id)
+    .eq("user_id", auth.userId)
     .maybeSingle();
 
   if (convoError) {
@@ -51,7 +52,11 @@ export async function DELETE(req: Request, { params }: Ctx) {
 
   const { id } = await params;
 
-  const { error } = await auth.db.from("conversations").delete().eq("id", id);
+  const { error } = await auth.db
+    .from("conversations")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", auth.userId);
   if (error) {
     console.error("[conversations/[id]:DELETE]", error);
     return NextResponse.json({ error: "Could not delete conversation." }, { status: 500 });
