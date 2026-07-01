@@ -15,7 +15,6 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
 import {
   clearPlan,
   getPlanServerSnapshot,
@@ -26,12 +25,6 @@ import {
   subscribePlan,
 } from "@/lib/planStore";
 
-type DeployState = {
-  tone: "ok" | "warn" | "error";
-  message: string;
-  workflowUrl?: string;
-};
-
 const PREFILL_KEY = "velocity_prefill_prompt";
 
 // Build guaranteed-working reference links from the model's search phrases
@@ -41,17 +34,6 @@ const ytSearch = (q: string) =>
 const docSearch = (q: string) =>
   `https://www.google.com/search?q=${encodeURIComponent(`site:docs.n8n.io ${q}`)}`;
 
-async function authFetch(path: string, init?: RequestInit): Promise<Response> {
-  const supabase = getSupabase();
-  const token = supabase
-    ? (await supabase.auth.getSession()).data.session?.access_token
-    : undefined;
-  const headers = new Headers(init?.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (init?.body) headers.set("Content-Type", "application/json");
-  return fetch(path, { ...init, headers });
-}
-
 export default function AIAssistantPage() {
   const router = useRouter();
   // Planner state lives in a module-level store so the request keeps running
@@ -60,10 +42,6 @@ export default function AIAssistantPage() {
     useSyncExternalStore(subscribePlan, getPlanSnapshot, getPlanServerSnapshot);
   const setIdea = setStoreIdea;
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [deployingIdx, setDeployingIdx] = useState<number | null>(null);
-  const [deployStates, setDeployStates] = useState<Record<number, DeployState>>(
-    {},
-  );
 
   function copyPrompt(text: string, idx: number) {
     navigator.clipboard.writeText(text);
@@ -73,8 +51,6 @@ export default function AIAssistantPage() {
 
   function clearAll() {
     clearPlan();
-    setDeployStates({});
-    setDeployingIdx(null);
   }
 
   function buildInWorkflows(text: string) {
@@ -93,103 +69,7 @@ export default function AIAssistantPage() {
   }, []);
 
   function makePlan() {
-    setDeployStates({});
-    setDeployingIdx(null);
     void startPlan();
-  }
-
-  async function deployToN8n(text: string, idx: number) {
-    if (!text.trim() || deployingIdx !== null) return;
-
-    // Open the tab NOW, synchronously inside the click gesture, so Chrome's
-    // popup blocker allows it. We redirect it to the workflow once the deploy
-    // finishes (a window.open after the await would be blocked). No "noopener"
-    // here — that makes window.open return null and we need the handle to
-    // redirect it. We harden it below by clearing opener before navigating.
-    const n8nTab = window.open("about:blank", "_blank");
-
-    setDeployingIdx(idx);
-    setDeployStates((current) => {
-      const next = { ...current };
-      delete next[idx];
-      return next;
-    });
-
-    try {
-      const res = await authFetch("/api/deploy-to-n8n", {
-        method: "POST",
-        body: JSON.stringify({ prompt: text }),
-      });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        workflowUrl?: string;
-        activated?: boolean;
-        activationError?: string;
-      };
-
-      if (!res.ok) {
-        n8nTab?.close();
-        setDeployStates((current) => ({
-          ...current,
-          [idx]: {
-            tone: "error",
-            message: json.error ?? "Could not send the workflow to n8n.",
-          },
-        }));
-        return;
-      }
-
-      const workflowUrl =
-        typeof json.workflowUrl === "string" && json.workflowUrl
-          ? json.workflowUrl
-          : undefined;
-
-      if (workflowUrl && n8nTab) {
-        // Sever the opener link (security) then send the tab to the workflow —
-        // opens in Chrome directly, no manual click needed.
-        try {
-          n8nTab.opener = null;
-        } catch {
-          // some browsers make opener read-only; safe to ignore
-        }
-        n8nTab.location.href = workflowUrl;
-      } else if (workflowUrl) {
-        // Fallback if the pre-open was blocked entirely.
-        window.open(workflowUrl, "_blank", "noopener,noreferrer");
-      } else {
-        n8nTab?.close();
-      }
-
-      setDeployStates((current) => ({
-        ...current,
-        [idx]: json.activated
-          ? {
-              tone: "ok",
-              message: "Workflow created and activated in n8n.",
-              workflowUrl,
-            }
-          : {
-              tone: "warn",
-              message:
-                typeof json.activationError === "string" &&
-                json.activationError.trim()
-                  ? `Workflow created in n8n, but activation needs attention: ${json.activationError}`
-                  : "Workflow created in n8n. Open it there to finish setup.",
-              workflowUrl,
-            },
-      }));
-    } catch {
-      n8nTab?.close();
-      setDeployStates((current) => ({
-        ...current,
-        [idx]: {
-          tone: "error",
-          message: "Network error. Try again.",
-        },
-      }));
-    } finally {
-      setDeployingIdx((current) => (current === idx ? null : current));
-    }
   }
 
   return (
@@ -268,8 +148,6 @@ export default function AIAssistantPage() {
                       Approaches
                     </h3>
                     {plan.approaches.map((a, i) => {
-                      const deployState = deployStates[i];
-                      const isDeploying = deployingIdx === i;
 
                       return (
                         <div
@@ -336,45 +214,7 @@ export default function AIAssistantPage() {
                                 <Wand2 className="h-4 w-4" />
                                 Build in Workflows
                               </button>
-                              <button
-                                onClick={() => deployToN8n(a.buildPrompt!, i)}
-                                disabled={isDeploying}
-                                className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
-                              >
-                                {isDeploying ? (
-                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <ExternalLink className="h-4 w-4" />
-                                )}
-                                {isDeploying
-                                  ? "Sending to n8n…"
-                                  : "Execute in n8n"}
-                              </button>
                             </div>
-                            {deployState && (
-                              <div
-                                className={`mt-2 text-xs font-body ${
-                                  deployState.tone === "error"
-                                    ? "text-red-500"
-                                    : deployState.tone === "warn"
-                                      ? "text-amber-600 dark:text-amber-400"
-                                      : "text-emerald-600 dark:text-emerald-400"
-                                }`}
-                              >
-                                <p>{deployState.message}</p>
-                                {deployState.workflowUrl && (
-                                  <a
-                                    href={deployState.workflowUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="mt-1 inline-flex items-center gap-1 underline underline-offset-4"
-                                  >
-                                    Open in n8n
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                  </a>
-                                )}
-                              </div>
-                            )}
                           </div>
                         )}
                         </div>

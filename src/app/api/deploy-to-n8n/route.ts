@@ -12,10 +12,26 @@ import {
   hasN8nConfig,
   N8nApiError,
   n8nConfigError,
+  type N8nWorkflowDraft,
 } from "@/lib/n8nApi";
+import { parseModelJson } from "@/lib/parseModelJson";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 export const maxDuration = 60;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+// Pull an n8n workflow draft out of arbitrary JSON: accept either the workflow
+// object itself ({ name, nodes, connections }) or a wrapper ({ workflow: {…} }).
+function toWorkflowDraft(value: unknown): N8nWorkflowDraft | null {
+  const parsed = typeof value === "string" ? parseModelJson(value) : value;
+  if (!isRecord(parsed)) return null;
+  const wf = isRecord(parsed.workflow) ? parsed.workflow : parsed;
+  if (!Array.isArray(wf.nodes) || !isRecord(wf.connections)) return null;
+  return wf as N8nWorkflowDraft;
+}
 
 export async function POST(req: Request) {
   const auth = await getAuth(req);
@@ -23,7 +39,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  let body: { prompt?: unknown };
+  let body: { prompt?: unknown; workflow?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -31,14 +47,17 @@ export async function POST(req: Request) {
   }
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  if (!prompt) {
+  const hasWorkflow = body.workflow !== undefined && body.workflow !== null;
+
+  if (!prompt && !hasWorkflow) {
     return NextResponse.json(
-      { error: "A workflow prompt is required." },
+      { error: "A workflow prompt or workflow JSON is required." },
       { status: 400 },
     );
   }
 
-  if (!hasGemini()) {
+  // Generating from a prompt needs Gemini; deploying existing JSON does not.
+  if (!hasWorkflow && !hasGemini()) {
     return NextResponse.json(
       { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
       { status: 500 },
@@ -55,14 +74,32 @@ export async function POST(req: Request) {
   }
 
   try {
-    const generated = await generateWorkflowFromPrompt(prompt);
-    const fallbackName =
-      (typeof generated.name === "string" && generated.name.trim()) ||
-      (typeof generated.workflow.name === "string" &&
-        generated.workflow.name.trim()) ||
-      "Velocity workflow";
+    let workflowDraft: N8nWorkflowDraft;
+    let fallbackName: string;
 
-    const created = await createWorkflowInN8n(generated.workflow, fallbackName);
+    if (hasWorkflow) {
+      const draft = toWorkflowDraft(body.workflow);
+      if (!draft) {
+        return NextResponse.json(
+          { error: "That doesn't look like a valid n8n workflow (missing nodes/connections)." },
+          { status: 400 },
+        );
+      }
+      workflowDraft = draft;
+      fallbackName =
+        (typeof draft.name === "string" && draft.name.trim()) ||
+        "Velocity workflow";
+    } else {
+      const generated = await generateWorkflowFromPrompt(prompt);
+      workflowDraft = generated.workflow;
+      fallbackName =
+        (typeof generated.name === "string" && generated.name.trim()) ||
+        (typeof generated.workflow.name === "string" &&
+          generated.workflow.name.trim()) ||
+        "Velocity workflow";
+    }
+
+    const created = await createWorkflowInN8n(workflowDraft, fallbackName);
     const activation = await activateWorkflowInN8n(created.workflowId);
 
     return NextResponse.json({

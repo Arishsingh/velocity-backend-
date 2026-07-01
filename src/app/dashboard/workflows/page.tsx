@@ -17,6 +17,7 @@ import {
   Check,
   Download,
   ArrowUpRight,
+  ExternalLink,
   Plus,
   Trash2,
   MessageSquare,
@@ -220,8 +221,64 @@ function CodeBlock({
 }) {
   const router = useRouter();
   const isJson = lang === "json" || /^\s*[[{]/.test(code);
+  const [deploying, setDeploying] = useState(false);
+  const [deployMsg, setDeployMsg] = useState<{
+    tone: "ok" | "warn" | "error";
+    text: string;
+  } | null>(null);
   function copy() {
     navigator.clipboard.writeText(code);
+  }
+  // Create + activate THIS workflow JSON in n8n (no regeneration) and open it in
+  // the browser. The tab is opened synchronously on click so Chrome's popup
+  // blocker allows it, then redirected once the deploy resolves.
+  async function executeInN8n() {
+    if (deploying) return;
+    const tab = window.open("about:blank", "_blank");
+    setDeploying(true);
+    setDeployMsg(null);
+    try {
+      const res = await authFetch("/api/deploy-to-n8n", {
+        method: "POST",
+        body: JSON.stringify({ workflow: code }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        workflowUrl?: string;
+        activated?: boolean;
+      };
+      if (!res.ok) {
+        tab?.close();
+        setDeployMsg({ tone: "error", text: json.error ?? "Could not send the workflow to n8n." });
+        return;
+      }
+      const url =
+        typeof json.workflowUrl === "string" && json.workflowUrl
+          ? json.workflowUrl
+          : undefined;
+      if (url && tab) {
+        try {
+          tab.opener = null;
+        } catch {
+          // opener may be read-only; ignore
+        }
+        tab.location.href = url;
+      } else if (url) {
+        window.open(url, "_blank", "noopener,noreferrer");
+      } else {
+        tab?.close();
+      }
+      setDeployMsg(
+        json.activated
+          ? { tone: "ok", text: "Workflow created and activated in n8n." }
+          : { tone: "warn", text: "Workflow created in n8n. Open it there to finish setup." },
+      );
+    } catch {
+      tab?.close();
+      setDeployMsg({ tone: "error", text: "Network error. Try again." });
+    } finally {
+      setDeploying(false);
+    }
   }
   // Open this workflow in the editor (canvas) in the same tab via a one-shot key.
   function openInEditor() {
@@ -247,47 +304,75 @@ function CodeBlock({
   if (isJson) {
     void asFile;
     return (
-      <div className="my-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
-        <button
-          onClick={openInEditor}
-          title="Open in the workflow editor"
-          className="group flex flex-1 items-center gap-2.5 text-left"
-        >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-muted">
-            <FileText className="h-4 w-4 text-foreground" />
-          </span>
-          <span className="flex flex-col">
-            <span className="text-sm font-medium text-foreground transition-colors group-hover:text-primary font-body">
-              workflow.json
-            </span>
-            <span className="text-xs text-muted-foreground font-body">
-              n8n workflow · click to open in editor
-            </span>
-          </span>
-        </button>
-        <span className="flex shrink-0 items-center gap-1.5">
-          <button
-            onClick={copy}
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            title="Copy JSON"
-          >
-            <Copy className="h-4 w-4" />
-          </button>
-          <button
-            onClick={download}
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            title="Download workflow.json"
-          >
-            <Download className="h-4 w-4" />
-          </button>
+      <div className="my-3 rounded-xl border border-border bg-card p-3">
+        <div className="flex items-center justify-between gap-3">
           <button
             onClick={openInEditor}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
+            title="Open in the workflow editor"
+            className="group flex flex-1 items-center gap-2.5 text-left"
           >
-            <ArrowUpRight className="h-3.5 w-3.5" />
-            Open
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-muted">
+              <FileText className="h-4 w-4 text-foreground" />
+            </span>
+            <span className="flex flex-col">
+              <span className="text-sm font-medium text-foreground transition-colors group-hover:text-primary font-body">
+                workflow.json
+              </span>
+              <span className="text-xs text-muted-foreground font-body">
+                n8n workflow · click to open in editor
+              </span>
+            </span>
           </button>
-        </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <button
+              onClick={copy}
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title="Copy JSON"
+            >
+              <Copy className="h-4 w-4" />
+            </button>
+            <button
+              onClick={download}
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title="Download workflow.json"
+            >
+              <Download className="h-4 w-4" />
+            </button>
+            <button
+              onClick={executeInN8n}
+              disabled={deploying}
+              title="Create and activate this workflow in n8n"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60 font-body"
+            >
+              {deploying ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ExternalLink className="h-3.5 w-3.5" />
+              )}
+              {deploying ? "Sending…" : "Execute in n8n"}
+            </button>
+            <button
+              onClick={openInEditor}
+              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 font-body"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              Open
+            </button>
+          </span>
+        </div>
+        {deployMsg && (
+          <p
+            className={`mt-2 text-xs font-body ${
+              deployMsg.tone === "error"
+                ? "text-red-500"
+                : deployMsg.tone === "warn"
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            {deployMsg.text}
+          </p>
+        )}
       </div>
     );
   }
