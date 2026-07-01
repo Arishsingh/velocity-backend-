@@ -665,8 +665,6 @@ export default function ExecutionsPage() {
         <div className="absolute left-1/2 -translate-x-1/2 rounded-lg border border-border bg-card p-0.5">
           <span className="flex items-center gap-0.5 text-sm font-body">
             <span className="rounded-md bg-muted px-3 py-1 text-white">Editor</span>
-            <span className="px-3 py-1 text-muted-foreground">Executions</span>
-            <span className="px-3 py-1 text-muted-foreground">Evaluations</span>
           </span>
         </div>
 

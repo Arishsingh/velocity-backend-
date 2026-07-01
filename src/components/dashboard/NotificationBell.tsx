@@ -18,6 +18,8 @@ type Workflow = {
 // Same key the workflows page reads on mount to re-open a specific chat.
 const ACTIVE_KEY = "velocity_active_conversation";
 const WORKFLOWS_UPDATED_EVENT = "velocity:workflows-updated";
+// When the bell was last opened — workflows created after this are "unread".
+const SEEN_KEY = "velocity_notifications_seen_at";
 
 // Attaches the Supabase access token so workflow APIs can identify the user.
 async function authFetch(path: string): Promise<Response> {
@@ -75,7 +77,27 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
   const [open, setOpen] = useState(false);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [loading, setLoading] = useState(true);
+  // Last time the bell was opened (persisted). Lazy-init from localStorage.
+  const [seenAt, setSeenAt] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return localStorage.getItem(SEEN_KEY);
+    } catch {
+      return null;
+    }
+  });
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  // Opening the bell marks everything currently there as read.
+  function markSeen() {
+    const now = new Date().toISOString();
+    setSeenAt(now);
+    try {
+      localStorage.setItem(SEEN_KEY, now);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   // Refresh the workflow list (called from event handlers: opening the
   // dropdown and regaining window focus) so new workflows show up live.
@@ -142,15 +164,23 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
   }
 
   const count = workflows.length;
+  // Unread = workflows created since the bell was last opened.
+  const unread = seenAt
+    ? workflows.filter(
+        (w) => new Date(w.created_at).getTime() > new Date(seenAt).getTime(),
+      ).length
+    : count;
 
   return (
     <div ref={wrapRef} className="relative">
       <button
         onClick={() => {
-          setOpen((v) => {
-            if (!v) void loadWorkflows();
-            return !v;
-          });
+          const next = !open;
+          setOpen(next);
+          if (next) {
+            void loadWorkflows();
+            markSeen();
+          }
         }}
         title="My workflows"
         aria-label="My workflows"
@@ -158,9 +188,9 @@ export default function NotificationBell({ variant = "rail" }: { variant?: Varia
         className={`relative grid place-items-center rounded-full transition-colors transition-transform ${TRIGGER[variant]}`}
       >
         <Bell className="h-[18px] w-[18px]" />
-        {count > 0 ? (
+        {unread > 0 ? (
           <span className="absolute -right-0 -top-0 grid h-4 min-w-4 place-items-center rounded-full bg-neutral-900 px-1 text-[0.6rem] font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">
-            {count > 9 ? "9+" : count}
+            {unread > 9 ? "9+" : unread}
           </span>
         ) : null}
       </button>

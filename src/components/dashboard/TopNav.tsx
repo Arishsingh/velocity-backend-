@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Clock, Maximize } from "lucide-react";
+import { Maximize } from "lucide-react";
 
 import ThemeToggle from "@/components/ThemeToggle";
 import NotificationBell from "./NotificationBell";
@@ -14,35 +13,6 @@ function toggleFullscreen() {
   else document.documentElement.requestFullscreen?.();
 }
 
-function useNow() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    const update = () => setNow(new Date());
-    const first = setTimeout(update, 0);
-    const id = setInterval(update, 30_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, []);
-  return now;
-}
-
-function formatNow(d: Date) {
-  const date = d.toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const time = d.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-  return `${date} — ${time}`;
-}
-
 export default function TopNav({
   email,
   onSignOut,
@@ -50,8 +20,6 @@ export default function TopNav({
   email: string | null;
   onSignOut: () => void;
 }) {
-  const now = useNow();
-
   return (
     <header className="flex items-center gap-4 px-3 py-3 sm:px-5">
       {/* Brand */}
@@ -66,12 +34,8 @@ export default function TopNav({
         </span>
       </Link>
 
-      {/* Clock + avatar */}
+      {/* Utilities */}
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        <span className="hidden items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400 lg:flex font-body">
-          <Clock className="h-4 w-4 text-neutral-400" />
-          {now ? formatNow(now) : ""}
-        </span>
         <button
           onClick={toggleFullscreen}
           title="Fullscreen"
