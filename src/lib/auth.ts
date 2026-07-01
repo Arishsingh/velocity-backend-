@@ -18,7 +18,7 @@ function bearerToken(req: Request): string | null {
 // the user id plus an RLS-enforced client. Returns null when unauthenticated or
 // when Supabase is not configured.
 export async function getAuth(req: Request): Promise<AuthContext | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon) return null;
 
