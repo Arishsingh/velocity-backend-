@@ -135,7 +135,7 @@ Velocity uses Supabase for auth with an **email + password** flow:
   dashboard with no confirmation email.
 - The `/dashboard` route is session-protected and redirects to `/login` when
   signed out.
-- Manage users in **Supabase → Authentication → Users**.
+- Manage users in **Supabase → Authentication → Users**
 
 ## 📜 Scripts
 
