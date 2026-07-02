@@ -20,8 +20,9 @@ export default function DashboardPreview() {
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/dashboardt.png"
+          src="/dashboardt.webp"
           alt="Nexora dashboard preview"
+          decoding="async"
           className="block w-full rounded-xl border border-border select-none pointer-events-none"
           draggable={false}
         />

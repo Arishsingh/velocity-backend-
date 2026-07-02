@@ -11,9 +11,10 @@ export default function Hero() {
     <section className="relative flex-1 overflow-hidden pb-16 lg:min-h-0 lg:pb-0">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/vvv.png"
+        src="/vvv.webp"
         alt=""
         aria-hidden="true"
+        fetchPriority="high"
         className="absolute inset-0 w-full h-full object-cover scale-110 z-0"
         draggable={false}
       />

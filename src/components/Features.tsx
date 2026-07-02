@@ -40,8 +40,10 @@ export default function Features() {
             <div className="min-h-[200px] flex-1 overflow-hidden rounded-2xl bg-muted">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/next.png"
+                src="/next.webp"
                 alt="Automation workflow"
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
                 draggable={false}
               />
@@ -67,6 +69,8 @@ export default function Features() {
               <img
                 src="/meoww.jpg"
                 alt="Trusted by automation teams"
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
                 draggable={false}
               />
@@ -99,6 +103,8 @@ export default function Features() {
               <img
                 src="/kk.jpg"
                 alt="Autonomous workflows"
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
                 draggable={false}
               />
