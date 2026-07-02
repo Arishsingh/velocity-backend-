@@ -7,6 +7,8 @@
 // useSyncExternalStore. Navigate away mid-analysis and the result is still
 // captured; come back and it's there.
 
+import { anthropicKeyHeader } from "@/lib/aiKey";
+
 export type Severity = "error" | "warning";
 export type Status = "error" | "warning" | "healthy";
 
@@ -92,7 +94,7 @@ export async function startAnalysis() {
   try {
     const res = await fetch("/api/analyze-workflow", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...anthropicKeyHeader() },
       body: JSON.stringify({ workflow: state.workflow }),
     });
     const json = await res.json();

@@ -7,6 +7,8 @@
 // the page subscribes via useSyncExternalStore. Navigate away mid-plan and the
 // result is still captured; come back and it's there.
 
+import { anthropicKeyHeader } from "@/lib/aiKey";
+
 export type PlanApproach = {
   name?: string;
   bestFor?: string;
@@ -82,7 +84,7 @@ export async function startPlan() {
   try {
     const res = await fetch("/api/plan-workflow", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...anthropicKeyHeader() },
       body: JSON.stringify({ prompt: idea }),
     });
     const json = await res.json();

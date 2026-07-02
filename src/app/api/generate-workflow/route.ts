@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { hasGemini } from "@/lib/gemini";
-import { anthropicKeyFrom } from "@/lib/anthropic";
+import { resolveAnthropicKey } from "@/lib/anthropic";
 import {
   GEMINI_LIMIT_MESSAGE,
   geminiQuotaExceeded,
@@ -28,24 +28,28 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "A prompt is required." }, { status: 400 });
   }
 
-  // Provider selection: user's own Anthropic key (BYOK) → Claude, uncapped.
-  // Otherwise the built-in Gemini, limited to a few free generations.
-  const anthropicKey = anthropicKeyFrom(req);
-
-  if (!anthropicKey && !hasGemini()) {
-    return NextResponse.json(
-      { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
-      { status: 500 }
-    );
+  // Provider selection: user's own Anthropic key (BYOK) → Claude, uncapped and
+  // exempt from the app rate limit. Otherwise the built-in Gemini, limited to
+  // a few free generations.
+  const { key: anthropicKey, error: keyError } = resolveAnthropicKey(req);
+  if (keyError) {
+    return NextResponse.json({ error: keyError }, { status: 400 });
   }
 
-  if (!anthropicKey && (await geminiQuotaExceeded(auth.userId))) {
-    return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
-  }
-
-  const limit = await checkRateLimit(`ip:${clientIp(req)}`);
-  if (!limit.ok) {
-    return NextResponse.json({ error: limit.message }, { status: 429 });
+  if (!anthropicKey) {
+    if (!hasGemini()) {
+      return NextResponse.json(
+        { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
+        { status: 500 }
+      );
+    }
+    if (await geminiQuotaExceeded(auth.userId)) {
+      return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
+    }
+    const limit = await checkRateLimit(`ip:${clientIp(req)}`);
+    if (!limit.ok) {
+      return NextResponse.json({ error: limit.message }, { status: 429 });
+    }
   }
 
   try {

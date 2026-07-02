@@ -176,11 +176,18 @@ export default function LoginPage() {
                     data-lpignore="true"
                     className="h-11 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
                   />
+                  {apiKey.trim() !== "" && !apiKey.trim().startsWith("sk-ant-") && (
+                    <p className="px-1 text-[11px] leading-relaxed text-red-500 font-body">
+                      That doesn&apos;t look like an Anthropic key — it should
+                      start with sk-ant-.
+                    </p>
+                  )}
                   <p className="px-1 text-[11px] leading-relaxed text-muted-foreground font-body">
-                    Bring your own key to generate with Claude — unlimited.
-                    Without one you get 2 free workflow generations on the
-                    built-in AI. The key is stored only in this browser and
-                    never on our servers.
+                    Bring your own key and every AI response comes from Claude —
+                    no limits from us. Without one you get 2 free workflow
+                    generations on the built-in AI. The key is stored only in
+                    this browser, sent encrypted per request, and never saved on
+                    our servers.
                   </p>
                 </div>
               </div>

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { geminiChat, hasGemini, type ChatMessage } from "@/lib/gemini";
-import { anthropicKeyFrom, claudeChat } from "@/lib/anthropic";
+import { resolveAnthropicKey, claudeChat } from "@/lib/anthropic";
 import {
   GEMINI_LIMIT_MESSAGE,
   geminiQuotaExceeded,
@@ -50,25 +50,29 @@ export async function POST(req: Request) {
   }
 
   // Provider selection: the user's own Anthropic key (BYOK, from the
-  // x-anthropic-key header) routes to Claude with no free-tier cap. Without a
-  // key we fall back to the built-in Gemini, limited to a few free workflow
+  // x-anthropic-key header) routes to Claude with no free-tier cap and no app
+  // rate limit (their own Anthropic account limits apply). Without a key we
+  // fall back to the built-in Gemini, limited to a few free workflow
   // generations per account.
-  const anthropicKey = anthropicKeyFrom(req);
-
-  if (!anthropicKey && !hasGemini()) {
-    return NextResponse.json(
-      { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
-      { status: 500 }
-    );
+  const { key: anthropicKey, error: keyError } = resolveAnthropicKey(req);
+  if (keyError) {
+    return NextResponse.json({ error: keyError }, { status: 400 });
   }
 
-  if (!anthropicKey && (await geminiQuotaExceeded(auth.userId))) {
-    return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
-  }
-
-  const limit = await checkRateLimit(`user:${auth.userId}`);
-  if (!limit.ok) {
-    return NextResponse.json({ error: limit.message }, { status: 429 });
+  if (!anthropicKey) {
+    if (!hasGemini()) {
+      return NextResponse.json(
+        { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
+        { status: 500 }
+      );
+    }
+    if (await geminiQuotaExceeded(auth.userId)) {
+      return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
+    }
+    const limit = await checkRateLimit(`user:${auth.userId}`);
+    if (!limit.ok) {
+      return NextResponse.json({ error: limit.message }, { status: 429 });
+    }
   }
 
   // Ownership check (RLS-scoped): unknown/foreign conversation → not found.

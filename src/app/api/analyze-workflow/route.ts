@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { geminiJson, hasGemini } from "@/lib/gemini";
+import { hasGemini } from "@/lib/gemini";
+import { aiJson, resolveAnthropicKey } from "@/lib/anthropic";
 import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
 import { checkRateLimit, clientIp } from "@/lib/rateLimit";
 
@@ -723,16 +724,23 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!hasGemini()) {
-    return NextResponse.json(
-      { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
-      { status: 500 }
-    );
+  // BYOK: user's own Anthropic key → Claude, no app rate limit.
+  const { key: anthropicKey, error: keyError } = resolveAnthropicKey(req);
+  if (keyError) {
+    return NextResponse.json({ error: keyError }, { status: 400 });
   }
 
-  const limit = await checkRateLimit(`ip:${clientIp(req)}`);
-  if (!limit.ok) {
-    return NextResponse.json({ error: limit.message }, { status: 429 });
+  if (!anthropicKey) {
+    if (!hasGemini()) {
+      return NextResponse.json(
+        { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
+        { status: 500 }
+      );
+    }
+    const limit = await checkRateLimit(`ip:${clientIp(req)}`);
+    if (!limit.ok) {
+      return NextResponse.json({ error: limit.message }, { status: 429 });
+    }
   }
 
   const hasLog = typeof errorLog === "string" && errorLog.trim().length > 0;
@@ -741,7 +749,7 @@ export async function POST(req: Request) {
     : `WORKFLOW JSON:\n${workflow}`;
 
   try {
-    const text = await geminiJson({ system: SYSTEM, user, maxTokens: 12000 });
+    const text = await aiJson({ system: SYSTEM, user, maxTokens: 12000, anthropicKey });
 
     const data = parseAnalysis(text);
     if (!data) {

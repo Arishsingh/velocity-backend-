@@ -13,6 +13,8 @@ import {
   ListChecks,
 } from "lucide-react";
 
+import { anthropicKeyHeader } from "@/lib/aiKey";
+
 type Guide = {
   use?: string;
   whatItDoes?: string;
@@ -238,7 +240,7 @@ export default function IntegrationsPage() {
     try {
       const res = await fetch("/api/integration-guide", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...anthropicKeyHeader() },
         body: JSON.stringify({ tool }),
       });
       const json = await res.json();
