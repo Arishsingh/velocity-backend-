@@ -213,9 +213,33 @@ function splitContent(content: string): Segment[] {
     last = regex.lastIndex;
   }
   if (last < content.length) {
-    segments.push({ type: "text", text: content.slice(last) });
+    const tail = content.slice(last);
+    // An unterminated fence (model ran out of tokens or forgot to close it)
+    // would otherwise render the workflow JSON as plain text. Treat everything
+    // after the dangling ``` as code so the file card still appears.
+    const open = /```(\w*)\n?([\s\S]*)$/.exec(tail);
+    if (open) {
+      if (open.index > 0) {
+        segments.push({ type: "text", text: tail.slice(0, open.index) });
+      }
+      const code = open[2].trim();
+      if (code) segments.push({ type: "code", lang: open[1] || "", code });
+    } else {
+      segments.push({ type: "text", text: tail });
+    }
   }
   return segments;
+}
+
+// Clipboard access can throw (insecure context, permissions) — never let a
+// copy button take the page down. Returns whether the copy succeeded.
+async function safeCopy(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function CodeBlock({
@@ -230,7 +254,7 @@ function CodeBlock({
   const router = useRouter();
   const isJson = lang === "json" || /^\s*[[{]/.test(code);
   function copy() {
-    navigator.clipboard.writeText(code);
+    void safeCopy(code);
   }
   // Open this workflow in the editor (canvas) in the same tab via a one-shot key.
   function openInEditor() {
@@ -448,8 +472,8 @@ function Markdown({ text }: { text: string }) {
 
 function CopyButton({ text, className }: { text: string; className?: string }) {
   const [copied, setCopied] = useState(false);
-  function copy() {
-    navigator.clipboard.writeText(text);
+  async function copy() {
+    if (!(await safeCopy(text))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
@@ -517,12 +541,20 @@ const CHIPS: { icon: LucideIcon; label: string; prompt: string }[] = [
   },
 ];
 
+// Attaching arbitrary huge/binary files would freeze the composer; cap size.
+const MAX_ATTACH_BYTES = 1_000_000;
+
 export default function WorkflowsChat() {
   const router = useRouter();
   const bootstrappedRef = useRef(false);
+  // Re-entry guard: prevents a double Enter / double chip click on a brand-new
+  // chat from creating two conversations while the first POST is in flight.
+  const creatingRef = useRef(false);
+  const [creating, setCreating] = useState(false);
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileChatsOpen, setMobileChatsOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   // Generation state lives in a module-level store, so a reply keeps generating
@@ -550,12 +582,24 @@ export default function WorkflowsChat() {
   // workflow JSON or notes to build from).
   function onAttachFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (file) {
-      file.text().then((text) => {
-        setInput((prev) => (prev ? `${prev}\n\n${text}` : text));
-      });
-    }
     e.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_ATTACH_BYTES) {
+      setError("That file is too large to attach (max 1 MB of text).");
+      return;
+    }
+    file
+      .text()
+      .then((text) => {
+        // A binary file read as text is useless noise for the model.
+        if (text.includes("\u0000")) {
+          setError("That file doesn't look like text — attach JSON, TXT, or MD.");
+          return;
+        }
+        setError("");
+        setInput((prev) => (prev ? `${prev}\n\n${text}` : text));
+      })
+      .catch(() => setError("Could not read that file. Try again."));
   }
 
   useEffect(() => {
@@ -819,9 +863,11 @@ export default function WorkflowsChat() {
     setInput("");
     saveDraft(null, "");
     saveComposerState(null);
+    setMobileChatsOpen(false);
   }
 
   async function selectConversation(id: string) {
+    setMobileChatsOpen(false);
     if (id === activeId) return;
     setActiveId(id);
     rememberActive(id);
@@ -856,7 +902,7 @@ export default function WorkflowsChat() {
     }
   }
 
-  async function deleteConversation(id: string, e: React.MouseEvent) {
+  async function deleteConversation(id: string, e: React.SyntheticEvent) {
     e.stopPropagation();
     const handoffChatId = readHandoffChat();
     try {
@@ -865,6 +911,13 @@ export default function WorkflowsChat() {
       // optimistic removal below regardless
     }
     setConversations((list) => list.filter((c) => c.id !== id));
+    // Purge everything cached for this chat so it can't resurface.
+    try {
+      localStorage.removeItem(MSG_PREFIX + id);
+    } catch {
+      // ignore storage errors
+    }
+    saveDraft(id, "");
     if (id === handoffChatId) rememberHandoffChat(null);
     if (id === activeId) newChat();
     notifyWorkflowsUpdated();
@@ -872,12 +925,16 @@ export default function WorkflowsChat() {
 
   async function send(text: string) {
     const content = text.trim();
-    // Block only a double-send within the SAME active chat; other chats stay usable.
-    if (!content || isGenerating(activeId)) return;
+    // Block a double-send within the SAME active chat (other chats stay
+    // usable), and re-entry while a new conversation is still being created —
+    // otherwise a fast double Enter creates two conversations.
+    if (!content || isGenerating(activeId) || creatingRef.current) return;
 
     // Create a conversation on the first message of a new chat.
     let convId = activeId;
     if (!convId) {
+      creatingRef.current = true;
+      setCreating(true);
       try {
         const res = await authFetch("/api/conversations", {
           method: "POST",
@@ -895,6 +952,9 @@ export default function WorkflowsChat() {
       } catch {
         setError("Network error. Try again.");
         return;
+      } finally {
+        creatingRef.current = false;
+        setCreating(false);
       }
     }
 
@@ -952,7 +1012,8 @@ export default function WorkflowsChat() {
           e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          // isComposing: don't send mid-IME-composition (Japanese/Chinese/…)
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             send(input);
           }
@@ -971,10 +1032,10 @@ export default function WorkflowsChat() {
       </button>
       <button
         onClick={() => send(input)}
-        disabled={activeLoading || !input.trim()}
+        disabled={activeLoading || creating || !input.trim()}
         className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90 disabled:opacity-40"
       >
-        {activeLoading ? (
+        {activeLoading || creating ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <ArrowUp className="h-4 w-4" />
@@ -1099,6 +1160,49 @@ export default function WorkflowsChat() {
     </div>
   );
 
+  const chatListBody = (
+    <div className="flex-1 overflow-y-auto px-2 pb-3">
+      {conversations.length === 0 ? (
+        <p className="px-2 py-6 text-center text-xs text-muted-foreground font-body">
+          No chats yet.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {conversations.map((c) => (
+            <li key={c.id}>
+              <button
+                onClick={() => selectConversation(c.id)}
+                className={`group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors font-body ${
+                  c.id === activeId
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                <span className="flex-1 truncate">{c.title}</span>
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => deleteConversation(c.id, e)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      deleteConversation(c.id, e);
+                    }
+                  }}
+                  className="opacity-0 transition-opacity hover:text-red-500 focus-visible:opacity-100 group-hover:opacity-100"
+                  title="Delete chat"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   const convSidebar = sidebarOpen ? (
     <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-card/40 md:flex">
       <div className="flex items-center justify-between gap-1 px-3 py-3">
@@ -1122,41 +1226,44 @@ export default function WorkflowsChat() {
           </button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto px-2 pb-3">
-        {conversations.length === 0 ? (
-          <p className="px-2 py-6 text-center text-xs text-muted-foreground font-body">
-            No chats yet.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-0.5">
-            {conversations.map((c) => (
-              <li key={c.id}>
-                <button
-                  onClick={() => selectConversation(c.id)}
-                  className={`group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors font-body ${
-                    c.id === activeId
-                      ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  }`}
-                >
-                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                  <span className="flex-1 truncate">{c.title}</span>
-                  <span
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => deleteConversation(c.id, e)}
-                    className="opacity-0 transition-opacity hover:text-red-500 group-hover:opacity-100"
-                    title="Delete chat"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {chatListBody}
     </aside>
+  ) : null;
+
+  // The desktop sidebar is md+ only; on phones the same list opens as a
+  // drawer so chats are still reachable (switch, create, delete).
+  const mobileDrawer = mobileChatsOpen ? (
+    <div className="fixed inset-0 z-40 md:hidden">
+      <div
+        className="absolute inset-0 bg-black/40"
+        onClick={() => setMobileChatsOpen(false)}
+        aria-hidden="true"
+      />
+      <aside className="absolute left-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-xl">
+        <div className="flex items-center justify-between gap-1 px-3 py-3">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground font-body">
+            Chats
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={newChat}
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted font-body"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New
+            </button>
+            <button
+              onClick={() => setMobileChatsOpen(false)}
+              title="Close chats"
+              className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        {chatListBody}
+      </aside>
+    </div>
   ) : null;
 
   const mainView = loadingHistory ? (
@@ -1175,6 +1282,7 @@ export default function WorkflowsChat() {
   return (
     <div className="flex h-full">
       {convSidebar}
+      {mobileDrawer}
       <div className="relative flex h-full min-w-0 flex-1 flex-col">
         {!sidebarOpen && (
           <button
@@ -1185,6 +1293,13 @@ export default function WorkflowsChat() {
             <PanelLeftOpen className="h-4 w-4" />
           </button>
         )}
+        <button
+          onClick={() => setMobileChatsOpen(true)}
+          title="Show chats"
+          className="absolute left-3 top-3 z-10 grid h-8 w-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
+        >
+          <PanelLeftOpen className="h-4 w-4" />
+        </button>
         {mainView}
       </div>
     </div>
