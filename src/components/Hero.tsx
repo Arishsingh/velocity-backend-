@@ -8,14 +8,24 @@ const EASE = [0.23, 1, 0.32, 1] as const;
 
 export default function Hero() {
   return (
-    <section className="relative flex-1 min-h-0 overflow-hidden">
+    <section className="relative flex-1 overflow-hidden pb-16 lg:min-h-0 lg:pb-0">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/vvv.png"
         alt=""
         aria-hidden="true"
-        className="absolute inset-0 w-full h-full object-contain scale-110 z-0"
+        className="absolute inset-0 w-full h-full object-cover scale-110 z-0"
         draggable={false}
+      />
+
+      {/* Mobile-only frosted blur that fades in toward the bottom */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 backdrop-blur-[5px] lg:hidden"
+        style={{
+          maskImage: "linear-gradient(to bottom, transparent, black 45%)",
+          WebkitMaskImage: "linear-gradient(to bottom, transparent, black 45%)",
+        }}
       />
 
       <div
@@ -23,12 +33,12 @@ export default function Hero() {
         className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-48 md:h-64 bg-gradient-to-b from-transparent to-background"
       />
 
-      <div className="relative z-10 flex flex-col items-center w-full px-6 pt-16 md:pt-20">
+      <div className="relative z-10 flex flex-col items-center w-full px-6 pt-12 md:pt-20">
         <motion.h1
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.1, ease: EASE }}
-          className="text-center font-tech font-semibold text-4xl md:text-5xl lg:text-[2.5rem] leading-[1.05] tracking-tight text-foreground"
+          className="text-center font-tech font-semibold text-3xl sm:text-4xl md:text-5xl lg:text-[2.5rem] leading-[1.1] tracking-tight text-foreground"
         >
           <span className="relative mr-[0.02em] inline-flex">
             V

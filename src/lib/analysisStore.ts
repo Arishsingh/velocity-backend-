@@ -32,24 +32,11 @@ export type AnalysisState = {
   analysis: Analysis | null;
 };
 
-const STORAGE_WF = "velocity_monitoring_workflow";
-const STORAGE_ANALYSIS = "velocity_monitoring_analysis";
-
-// A parse/shape failure is a transient error we don't want to persist across
-// reloads (re-running usually succeeds).
-export function isTransientAnalysisFailure(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const summary = (value as { summary?: unknown }).summary;
-  if (typeof summary !== "string") return false;
-  return (
-    summary.includes("Couldn't parse the analysis response") ||
-    summary.includes("The analysis returned an unexpected shape")
-  );
-}
-
+// Deliberately NOT persisted to storage: monitoring should start empty on a
+// fresh page load. The module-level state below only spans client-side
+// navigation within one session.
 let state: AnalysisState = { workflow: "", loading: false, error: "", analysis: null };
 const listeners = new Set<() => void>();
-let hydrated = false;
 // Monotonic id so a superseded (or cleared) request can't overwrite a newer one.
 let activeRequest = 0;
 
@@ -60,45 +47,6 @@ function emit() {
 function setState(patch: Partial<AnalysisState>) {
   state = { ...state, ...patch };
   emit();
-}
-
-function persist() {
-  try {
-    if (state.workflow) localStorage.setItem(STORAGE_WF, state.workflow);
-    else localStorage.removeItem(STORAGE_WF);
-
-    if (state.analysis && !isTransientAnalysisFailure(state.analysis)) {
-      localStorage.setItem(STORAGE_ANALYSIS, JSON.stringify(state.analysis));
-    } else {
-      localStorage.removeItem(STORAGE_ANALYSIS);
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-// Restore a saved session. Idempotent; safe to call from every mount.
-export function hydrateAnalysisStore() {
-  if (hydrated) return;
-  hydrated = true;
-  try {
-    const savedWf = localStorage.getItem(STORAGE_WF);
-    const savedAnalysisRaw = localStorage.getItem(STORAGE_ANALYSIS);
-    let savedAnalysis: Analysis | null = null;
-    if (savedAnalysisRaw) {
-      const parsed = JSON.parse(savedAnalysisRaw) as Analysis;
-      if (!isTransientAnalysisFailure(parsed)) savedAnalysis = parsed;
-      else localStorage.removeItem(STORAGE_ANALYSIS);
-    }
-    state = {
-      ...state,
-      workflow: savedWf ?? state.workflow,
-      analysis: savedAnalysis ?? state.analysis,
-    };
-    emit();
-  } catch {
-    // ignore storage / parse errors
-  }
 }
 
 export function subscribeAnalysis(listener: () => void) {
@@ -124,7 +72,6 @@ export function getAnalysisServerSnapshot(): AnalysisState {
 
 export function setWorkflow(workflow: string) {
   setState({ workflow });
-  if (hydrated) persist();
 }
 
 export function setAnalysisError(error: string) {
@@ -135,7 +82,6 @@ export function clearAnalysis() {
   activeRequest += 1; // detach any in-flight request from the store
   state = { workflow: "", loading: false, error: "", analysis: null };
   emit();
-  persist();
 }
 
 export async function startAnalysis() {
@@ -156,7 +102,5 @@ export async function startAnalysis() {
   } catch {
     if (requestId !== activeRequest) return;
     setState({ loading: false, error: "Network error. Try again." });
-  } finally {
-    if (requestId === activeRequest) persist();
   }
 }

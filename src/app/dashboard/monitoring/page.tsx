@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
   Loader2,
@@ -18,7 +18,6 @@ import {
   clearAnalysis,
   getAnalysisServerSnapshot,
   getAnalysisSnapshot,
-  hydrateAnalysisStore,
   setAnalysisError,
   setWorkflow as setStoreWorkflow,
   startAnalysis,
@@ -71,11 +70,6 @@ export default function MonitoringPage() {
   const setWorkflow = setStoreWorkflow;
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-
-  // Restore a previously saved session into the store (idempotent).
-  useEffect(() => {
-    hydrateAnalysisStore();
-  }, []);
 
   function loadFile(file: File) {
     file.text().then(setWorkflow);

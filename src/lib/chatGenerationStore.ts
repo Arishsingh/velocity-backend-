@@ -10,6 +10,7 @@
 // and it's there.
 
 import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
+import { getAnthropicKey } from "@/lib/aiKey";
 import { getSupabase } from "@/lib/supabase";
 
 export type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
@@ -42,6 +43,9 @@ async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init?.body) headers.set("Content-Type", "application/json");
+  // BYOK: route AI calls through the user's own Anthropic key when they set one.
+  const anthropicKey = getAnthropicKey();
+  if (anthropicKey) headers.set("x-anthropic-key", anthropicKey);
   return fetch(path, { ...init, headers });
 }
 
@@ -123,15 +127,8 @@ export function sendChat(convId: string, content: string) {
       saveMsgCache(convId, [...cached, { role: "assistant", content: reply }]);
 
       const workflowJson = extractWorkflowJsonFromContent(reply);
-      if (workflowJson) {
-        try {
-          localStorage.setItem("velocity_last_workflow", workflowJson);
-        } catch {
-          // ignore storage errors
-        }
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new Event(WORKFLOWS_UPDATED_EVENT));
-        }
+      if (workflowJson && typeof window !== "undefined") {
+        window.dispatchEvent(new Event(WORKFLOWS_UPDATED_EVENT));
       }
 
       deliver({ convId, ok: true, reply });

@@ -9,7 +9,7 @@ import FAQ from "@/components/FAQ";
 export default function Home() {
   return (
     <div className="force-light relative bg-background">
-      <div className="relative h-screen flex flex-col overflow-hidden">
+      <div className="relative flex min-h-screen flex-col overflow-hidden lg:h-screen">
         <Navbar />
         <Hero />
       </div>

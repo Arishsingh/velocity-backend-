@@ -1,4 +1,5 @@
 import { geminiJson } from "@/lib/gemini";
+import { claudeJson } from "@/lib/anthropic";
 import { GENERATE_SYSTEM } from "@/lib/n8nPrompt";
 import { parseModelJson } from "@/lib/parseModelJson";
 
@@ -39,12 +40,22 @@ function hasWorkflowShape(value: unknown): value is GeneratedWorkflow {
 
 export async function generateWorkflowFromPrompt(
   prompt: string,
+  // User's own Anthropic key (BYOK) routes generation to Claude; without it
+  // the built-in Gemini is used.
+  anthropicKey?: string | null,
 ): Promise<GeneratedWorkflow> {
-  const text = await geminiJson({
-    system: GENERATE_SYSTEM,
-    user: prompt,
-    maxTokens: 16000,
-  });
+  const text = anthropicKey
+    ? await claudeJson({
+        system: GENERATE_SYSTEM,
+        user: prompt,
+        maxTokens: 16000,
+        apiKey: anthropicKey,
+      })
+    : await geminiJson({
+        system: GENERATE_SYSTEM,
+        user: prompt,
+        maxTokens: 16000,
+      });
 
   const data = parseModelJson(text);
   if (data === null) {

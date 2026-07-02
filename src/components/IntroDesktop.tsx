@@ -20,7 +20,7 @@ export default function IntroDesktop() {
           Introducing Velocity
         </span>
 
-        <h2 className="mt-4 font-tech text-3xl sm:text-4xl md:text-5xl font-normal leading-[1.1] tracking-tight whitespace-nowrap">
+        <h2 className="mt-4 font-tech text-2xl sm:text-4xl md:text-5xl font-normal leading-[1.1] tracking-tight whitespace-normal md:whitespace-nowrap">
           <span className="text-foreground">Describe Your Workflow</span>
           <br />
           <span className="text-muted-foreground">

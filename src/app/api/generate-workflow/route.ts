@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { hasGemini } from "@/lib/gemini";
+import { anthropicKeyFrom } from "@/lib/anthropic";
+import {
+  GEMINI_LIMIT_MESSAGE,
+  geminiQuotaExceeded,
+  recordGeminiWorkflow,
+} from "@/lib/geminiQuota";
+import { getAuth } from "@/lib/auth";
 import {
   generateWorkflowFromPrompt,
   WorkflowGenerationError,
@@ -10,17 +17,30 @@ import { checkRateLimit, clientIp } from "@/lib/rateLimit";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  const auth = await getAuth(req);
+  if (!auth) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
   const { prompt } = await req.json();
 
   if (!prompt || typeof prompt !== "string") {
     return NextResponse.json({ error: "A prompt is required." }, { status: 400 });
   }
 
-  if (!hasGemini()) {
+  // Provider selection: user's own Anthropic key (BYOK) → Claude, uncapped.
+  // Otherwise the built-in Gemini, limited to a few free generations.
+  const anthropicKey = anthropicKeyFrom(req);
+
+  if (!anthropicKey && !hasGemini()) {
     return NextResponse.json(
       { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
       { status: 500 }
     );
+  }
+
+  if (!anthropicKey && (await geminiQuotaExceeded(auth.userId))) {
+    return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
   }
 
   const limit = await checkRateLimit(`ip:${clientIp(req)}`);
@@ -29,7 +49,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const data = await generateWorkflowFromPrompt(prompt);
+    const data = await generateWorkflowFromPrompt(prompt, anthropicKey);
+    if (!anthropicKey) await recordGeminiWorkflow(auth.userId);
     return NextResponse.json(data);
   } catch (err) {
     if (err instanceof WorkflowGenerationError) {

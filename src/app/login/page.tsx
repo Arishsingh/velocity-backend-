@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft } from "lucide-react";
 
 import { getSupabase } from "@/lib/supabase";
+import { getAnthropicKey, setAnthropicKey } from "@/lib/aiKey";
 
 type Status = "idle" | "loading" | "sent" | "error";
 
@@ -40,18 +40,23 @@ function TypedWordmark({
 }
 
 export default function LoginPage() {
-  const router = useRouter();
   const [showSplash, setShowSplash] = useState(true);
   const [typed, setTyped] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [apiKey, setApiKey] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email || !password || status === "loading") return;
+  // Prefill the BYOK field from this browser's saved key.
+  useEffect(() => {
+    setApiKey(getAnthropicKey() ?? "");
+  }, []);
 
+  // The key lives only in localStorage — persist it whichever way they sign in.
+  function saveApiKey() {
+    setAnthropicKey(apiKey);
+  }
+
+  async function signInWithGoogle() {
     const supabase = getSupabase();
     if (!supabase) {
       setStatus("error");
@@ -60,37 +65,16 @@ export default function LoginPage() {
       );
       return;
     }
-
+    saveApiKey();
     setStatus("loading");
     setMessage("");
-
-    let result = await supabase.auth.signInWithPassword({ email, password });
-
-    if (result.error) {
-      const res = await fetch("/api/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setStatus("error");
-        setMessage(json.error ?? "Could not create your account.");
-        return;
-      }
-      result = await supabase.auth.signInWithPassword({ email, password });
-      if (result.error) {
-        setStatus("error");
-        setMessage(result.error.message);
-        return;
-      }
-    }
-
-    if (result.data.session) {
-      router.push("/dashboard");
-    } else {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/dashboard` },
+    });
+    if (error) {
       setStatus("error");
-      setMessage("Could not sign you in. Please try again.");
+      setMessage(error.message);
     }
   }
 
@@ -144,44 +128,62 @@ export default function LoginPage() {
                 Welcome to Velocity
               </h1>
 
-              <form
-                onSubmit={handleSubmit}
-                className="mt-8 flex flex-col gap-3"
-                autoComplete="off"
-              >
-                <input
-                  type="email"
-                  name="velocity-email"
-                  placeholder="you@company.com"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="off"
-                  data-1p-ignore
-                  data-lpignore="true"
-                  className="h-12 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
-                />
-                <input
-                  type="password"
-                  name="velocity-password"
-                  placeholder="Password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                  data-1p-ignore
-                  data-lpignore="true"
-                  className="h-12 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
-                />
+              <div className="mt-8 flex flex-col gap-3">
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={signInWithGoogle}
                   disabled={status === "loading"}
-                  className="h-12 rounded-full bg-primary text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60 font-body"
+                  className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-border bg-card text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60 font-body"
                 >
-                  {status === "loading" ? "Continuing…" : "Continue with email"}
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4.5 w-4.5">
+                    <path
+                      fill="#4285F4"
+                      d="M23.52 12.27c0-.85-.08-1.66-.22-2.45H12v4.64h6.46a5.52 5.52 0 0 1-2.4 3.62v3h3.88c2.27-2.09 3.58-5.17 3.58-8.81Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.88-3.01c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.72-4.95H1.27v3.11A12 12 0 0 0 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.28a7.21 7.21 0 0 1 0-4.56V6.61H1.27a12 12 0 0 0 0 10.78l4.01-3.11Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.44-3.44A11.98 11.98 0 0 0 1.27 6.61l4.01 3.11C6.22 6.88 8.87 4.77 12 4.77Z"
+                    />
+                  </svg>
+                  Continue with Google
                 </button>
-              </form>
+
+                <div className="mt-3 flex flex-col gap-1.5 text-left">
+                  <label
+                    htmlFor="anthropic-key"
+                    className="text-xs font-medium text-muted-foreground font-body"
+                  >
+                    Your Anthropic API key{" "}
+                    <span className="font-normal">(optional)</span>
+                  </label>
+                  <input
+                    id="anthropic-key"
+                    type="password"
+                    placeholder="sk-ant-…"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    onBlur={saveApiKey}
+                    autoComplete="off"
+                    data-1p-ignore
+                    data-lpignore="true"
+                    className="h-11 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
+                  />
+                  <p className="px-1 text-[11px] leading-relaxed text-muted-foreground font-body">
+                    Bring your own key to generate with Claude — unlimited.
+                    Without one you get 2 free workflow generations on the
+                    built-in AI. The key is stored only in this browser and
+                    never on our servers.
+                  </p>
+                </div>
+              </div>
 
               {message && (
                 <p

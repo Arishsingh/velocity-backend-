@@ -29,13 +29,11 @@ export type PlanState = {
   plan: PlanResult | null;
 };
 
-// Persist input + result so they also survive a full page reload.
-const STORAGE_IDEA = "velocity_planner_idea";
-const STORAGE_PLAN = "velocity_planner_result";
-
+// Deliberately NOT persisted to storage: the planner should start empty on a
+// fresh page load. The module-level state below only spans client-side
+// navigation within one session.
 let state: PlanState = { idea: "", loading: false, error: "", plan: null };
 const listeners = new Set<() => void>();
-let hydrated = false;
 // Monotonic id so a superseded (or cleared) request can't overwrite a newer
 // one when it eventually resolves.
 let activeRequest = 0;
@@ -47,35 +45,6 @@ function emit() {
 function setState(patch: Partial<PlanState>) {
   state = { ...state, ...patch };
   emit();
-}
-
-function persist() {
-  try {
-    if (state.idea) localStorage.setItem(STORAGE_IDEA, state.idea);
-    else localStorage.removeItem(STORAGE_IDEA);
-    if (state.plan) localStorage.setItem(STORAGE_PLAN, JSON.stringify(state.plan));
-    else localStorage.removeItem(STORAGE_PLAN);
-  } catch {
-    // ignore storage errors
-  }
-}
-
-// Restore a saved session. Idempotent; safe to call from every mount.
-export function hydratePlanStore() {
-  if (hydrated) return;
-  hydrated = true;
-  try {
-    const savedIdea = localStorage.getItem(STORAGE_IDEA);
-    const savedPlan = localStorage.getItem(STORAGE_PLAN);
-    state = {
-      ...state,
-      idea: savedIdea ?? state.idea,
-      plan: savedPlan ? (JSON.parse(savedPlan) as PlanResult) : state.plan,
-    };
-    emit();
-  } catch {
-    // ignore storage / parse errors
-  }
 }
 
 export function subscribePlan(listener: () => void) {
@@ -97,14 +66,12 @@ export function getPlanServerSnapshot(): PlanState {
 
 export function setIdea(idea: string) {
   setState({ idea });
-  if (hydrated) persist();
 }
 
 export function clearPlan() {
   activeRequest += 1; // detach any in-flight request from the store
   state = { idea: "", loading: false, error: "", plan: null };
   emit();
-  persist();
 }
 
 export async function startPlan() {
@@ -112,7 +79,6 @@ export async function startPlan() {
   if (!idea || state.loading) return;
   const requestId = ++activeRequest;
   setState({ loading: true, error: "", plan: null });
-  persist();
   try {
     const res = await fetch("/api/plan-workflow", {
       method: "POST",
@@ -126,7 +92,5 @@ export async function startPlan() {
   } catch {
     if (requestId !== activeRequest) return;
     setState({ loading: false, error: "Network error. Try again." });
-  } finally {
-    if (requestId === activeRequest) persist();
   }
 }

@@ -26,9 +26,9 @@ export default function Composer() {
             Generate workflow
           </div>
 
-          <div className="flex items-center justify-between gap-4 rounded-[2rem] border border-border bg-card p-2 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18)]">
-            <div className="flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5">
-              <span className="pr-2 text-sm font-medium text-foreground font-body">
+          <div className="flex items-center justify-between gap-2 rounded-[2rem] border border-border bg-card p-2 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18)] sm:gap-4">
+            <div className="flex min-w-0 items-center gap-1 overflow-x-auto rounded-full bg-secondary px-3 py-1.5">
+              <span className="shrink-0 pr-2 text-sm font-medium text-foreground font-body">
                 Flow 01
               </span>
               {[CornerDownRight, Sparkles, GitBranch, AlignLeft].map(
@@ -36,7 +36,7 @@ export default function Composer() {
                   <span
                     key={i}
                     aria-hidden="true"
-                    className="grid h-9 w-9 place-items-center rounded-full text-muted-foreground"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground"
                   >
                     <Icon className="h-4 w-4" />
                   </span>
@@ -44,7 +44,7 @@ export default function Composer() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 pr-1">
+            <div className="flex shrink-0 items-center gap-2 pr-1">
               <span
                 aria-hidden="true"
                 className="h-9 w-9 rounded-full bg-gradient-to-b from-neutral-600 to-neutral-900 shadow-inner"

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { geminiChat, hasGemini, type ChatMessage } from "@/lib/gemini";
+import { anthropicKeyFrom, claudeChat } from "@/lib/anthropic";
+import {
+  GEMINI_LIMIT_MESSAGE,
+  geminiQuotaExceeded,
+  recordGeminiWorkflow,
+} from "@/lib/geminiQuota";
+import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
 import { getAuth } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { CHAT_SYSTEM } from "@/lib/n8nPrompt";
@@ -42,11 +49,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "content is required." }, { status: 400 });
   }
 
-  if (!hasGemini()) {
+  // Provider selection: the user's own Anthropic key (BYOK, from the
+  // x-anthropic-key header) routes to Claude with no free-tier cap. Without a
+  // key we fall back to the built-in Gemini, limited to a few free workflow
+  // generations per account.
+  const anthropicKey = anthropicKeyFrom(req);
+
+  if (!anthropicKey && !hasGemini()) {
     return NextResponse.json(
       { error: "AI isn't configured yet. Add GEMINI_API_KEY to .env.local." },
       { status: 500 }
     );
+  }
+
+  if (!anthropicKey && (await geminiQuotaExceeded(auth.userId))) {
+    return NextResponse.json({ error: GEMINI_LIMIT_MESSAGE }, { status: 429 });
   }
 
   const limit = await checkRateLimit(`user:${auth.userId}`);
@@ -93,10 +110,18 @@ export async function POST(req: Request) {
       ...turnsToChatMessages(history),
       { role: "user", content },
     ];
-    reply = await geminiChat(chatMessages, 16000);
+    reply = anthropicKey
+      ? await claudeChat(chatMessages, 16000, anthropicKey)
+      : await geminiChat(chatMessages, 16000);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Chat failed.";
     return NextResponse.json({ error: msg }, { status: 500 });
+  }
+
+  // A free (Gemini) reply that contains an importable workflow consumes one
+  // of the user's free generations.
+  if (!anthropicKey && extractWorkflowJsonFromContent(reply)) {
+    await recordGeminiWorkflow(auth.userId);
   }
 
   const assistantTurn: Turn = { role: "assistant", content: reply };

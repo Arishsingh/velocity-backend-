@@ -440,9 +440,10 @@ export default function ExecutionsPage() {
   }
 
   // On mount: load a freshly opened workflow (one-shot handoff), else restore
-  // the workflow that was on the canvas before navigating away. A brand-new
-  // visit with nothing loaded stays empty. The ref guard makes this run once
-  // (safe under React StrictMode's double-invoke).
+  // the workflow that was on the canvas earlier in this session. The canvas is
+  // kept in sessionStorage (not localStorage) so a brand-new visit always
+  // starts empty. The ref guard makes this run once (safe under React
+  // StrictMode's double-invoke).
   const editorLoadedRef = useRef(false);
   useEffect(() => {
     if (editorLoadedRef.current) return;
@@ -454,7 +455,7 @@ export default function ExecutionsPage() {
         localStorage.removeItem("velocity_editor_workflow");
         raw = handoff;
       } else {
-        raw = localStorage.getItem("velocity_canvas_workflow");
+        raw = sessionStorage.getItem("velocity_canvas_workflow");
       }
     } catch {
       raw = null;
@@ -466,12 +467,13 @@ export default function ExecutionsPage() {
     }, 0);
   }, []);
 
-  // Persist whatever is on the canvas so it survives leaving the page.
+  // Persist whatever is on the canvas so it survives leaving the page within
+  // this session (but not a fresh visit).
   useEffect(() => {
     if (!hydrated) return;
     try {
-      if (wf) localStorage.setItem("velocity_canvas_workflow", JSON.stringify(wf));
-      else localStorage.removeItem("velocity_canvas_workflow");
+      if (wf) sessionStorage.setItem("velocity_canvas_workflow", JSON.stringify(wf));
+      else sessionStorage.removeItem("velocity_canvas_workflow");
     } catch {
       // ignore storage errors
     }

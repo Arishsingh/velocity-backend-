@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Sparkles,
@@ -19,7 +19,6 @@ import {
   clearPlan,
   getPlanServerSnapshot,
   getPlanSnapshot,
-  hydratePlanStore,
   setIdea as setStoreIdea,
   startPlan,
   subscribePlan,
@@ -62,11 +61,6 @@ export default function AIAssistantPage() {
     }
     router.push("/dashboard/workflows");
   }
-
-  // Restore a previously saved session from storage into the store (idempotent).
-  useEffect(() => {
-    hydratePlanStore();
-  }, []);
 
   function makePlan() {
     void startPlan();
