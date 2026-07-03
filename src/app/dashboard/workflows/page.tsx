@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -493,7 +493,9 @@ function CopyButton({ text, className }: { text: string; className?: string }) {
   );
 }
 
-function MessageContent({
+// Memoized: message content is immutable once rendered, so keystrokes in the
+// composer (which re-render the whole page) must not re-parse every message.
+const MessageContent = memo(function MessageContent({
   content,
   fileMode = false,
 }: {
@@ -511,7 +513,7 @@ function MessageContent({
       )}
     </>
   );
-}
+});
 
 const CHIPS: { icon: LucideIcon; label: string; prompt: string }[] = [
   {
@@ -1002,9 +1004,9 @@ export default function WorkflowsChat() {
         value={input}
         onChange={(e) => {
           setInput(e.target.value);
-          saveDraft(activeId, e.target.value);
           // Typing in the welcome view (no conversation yet) marks a new chat
           // so navigating away and back restores it instead of an old chat.
+          // (Draft persistence happens in the [activeId, input] effect.)
           if (!activeId) {
             rememberNewChat();
           }
@@ -1019,7 +1021,7 @@ export default function WorkflowsChat() {
           }
         }}
         rows={1}
-        placeholder="Describe the automation you want to build..."
+        placeholder="Describe the automation you want…"
         className="max-h-40 flex-1 resize-none self-center bg-transparent px-1 py-2 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground font-body"
       />
       <button
@@ -1273,7 +1275,7 @@ export default function WorkflowsChat() {
         Loading…
       </span>
     </div>
-  ) : activeId !== null || messages.length > 0 || hasComposerDraft || activeLoading ? (
+  ) : activeId !== null || messages.length > 0 || activeLoading ? (
     chatView
   ) : (
     welcomeView
