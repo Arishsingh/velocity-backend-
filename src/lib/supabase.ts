@@ -9,13 +9,19 @@ export function getSupabase(): SupabaseClient | null {
 
   if (!url || !key) return null;
   if (!client) {
-    client = createClient(url, key, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    });
+    try {
+      client = createClient(url, key, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      });
+    } catch {
+      // Env vars are set but malformed (e.g. not a real URL) — treat the
+      // same as "not configured" rather than crashing the caller.
+      return null;
+    }
   }
   return client;
 }

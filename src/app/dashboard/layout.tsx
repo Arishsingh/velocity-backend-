@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { getSupabase } from "@/lib/supabase";
+import { getDevEmail, clearDevEmail } from "@/lib/devAuth";
 import TopNav from "@/components/dashboard/TopNav";
 import FloatingRail from "@/components/dashboard/FloatingRail";
 
@@ -19,6 +20,14 @@ export default function DashboardLayout({
   useEffect(() => {
     const supabase = getSupabase();
     if (!supabase) {
+      // No Supabase configured — fall back to the dev-only email session set
+      // on the login page (src/lib/devAuth.ts). Not real auth: local only.
+      const devEmail = getDevEmail();
+      if (devEmail) {
+        setEmail(devEmail);
+        setReady(true);
+        return;
+      }
       router.replace("/login");
       return;
     }
@@ -38,6 +47,7 @@ export default function DashboardLayout({
   }, [router]);
 
   async function handleSignOut() {
+    clearDevEmail();
     const supabase = getSupabase();
     await supabase?.auth.signOut();
     router.replace("/login");
