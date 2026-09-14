@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft } from "lucide-react";
 
+import { getSupabase } from "@/lib/supabase";
 import { setDevEmail } from "@/lib/devAuth";
 
 type Status = "idle" | "loading" | "sent" | "error";
@@ -47,15 +48,55 @@ export default function LoginPage() {
   const [message, setMessage] = useState("");
   const [emailInput, setEmailInput] = useState("");
 
-  function continueWithEmail() {
-    const trimmed = emailInput.trim();
-    if (!trimmed || !trimmed.includes("@")) {
-      setStatus("error");
-      setMessage("Enter a valid email to continue.");
+  // Already signed in (e.g. returning with a stored session) — skip the form.
+  useEffect(() => {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) router.replace("/dashboard");
+    });
+  }, [router]);
+
+  function fail(msg: string) {
+    setStatus("error");
+    setMessage(msg);
+  }
+
+  // Email-only sign-in: Supabase emails a magic link (creating the account on
+  // first use). Clicking it lands on /dashboard, where supabase-js picks the
+  // session up from the URL.
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (status === "loading") return;
+
+    const email = emailInput.trim();
+    if (!email || !email.includes("@")) return fail("Enter a valid email to continue.");
+
+    const supabase = getSupabase();
+    if (!supabase) {
+      // Supabase not configured — local-only dev session (src/lib/devAuth.ts).
+      setDevEmail(email);
+      router.push("/dashboard");
       return;
     }
-    setDevEmail(trimmed);
-    router.push("/dashboard");
+
+    setStatus("loading");
+    setMessage("");
+
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: `${window.location.origin}/dashboard`,
+        },
+      });
+      if (error) return fail(error.message);
+      setStatus("sent");
+      setMessage(`Check ${email} — we sent you a sign-in link.`);
+    } catch {
+      fail("Network error. Please try again.");
+    }
   }
 
   useEffect(() => {
@@ -108,7 +149,7 @@ export default function LoginPage() {
                 Welcome to Velocity
               </h1>
 
-              <div className="mt-8 flex flex-col gap-3">
+              <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5 text-left">
                   <label
                     htmlFor="email"
@@ -116,29 +157,29 @@ export default function LoginPage() {
                   >
                     Email
                   </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="email"
-                      type="email"
-                      placeholder="you@example.com"
-                      value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") continueWithEmail();
-                      }}
-                      autoComplete="email"
-                      className="h-12 flex-1 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
-                    />
-                    <button
-                      type="button"
-                      onClick={continueWithEmail}
-                      className="h-12 shrink-0 rounded-full bg-foreground px-6 text-sm font-medium text-background transition-opacity hover:opacity-90 font-body"
-                    >
-                      Continue
-                    </button>
-                  </div>
+                  <input
+                    id="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    autoComplete="email"
+                    required
+                    className="h-12 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
+                  />
                 </div>
-              </div>
+                <button
+                  type="submit"
+                  disabled={status === "loading"}
+                  className="mt-2 h-12 rounded-full bg-foreground px-6 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
+                >
+                  {status === "loading"
+                    ? "Sending…"
+                    : status === "sent"
+                      ? "Resend link"
+                      : "Continue"}
+                </button>
+              </form>
 
               {message && (
                 <p
