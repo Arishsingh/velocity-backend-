@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { getSupabase } from "@/lib/supabase";
-import { getDevEmail, clearDevEmail } from "@/lib/devAuth";
 import TopNav from "@/components/dashboard/TopNav";
 import FloatingRail from "@/components/dashboard/FloatingRail";
 
@@ -18,38 +16,32 @@ export default function DashboardLayout({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const supabase = getSupabase();
-    if (!supabase) {
-      // No Supabase configured — fall back to the dev-only email session set
-      // on the login page (src/lib/devAuth.ts). Not real auth: local only.
-      const devEmail = getDevEmail();
-      if (devEmail) {
-        setEmail(devEmail);
+    let cancelled = false;
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          router.replace("/login");
+          return;
+        }
+        const json = await res.json();
+        setEmail(json.user?.email ?? null);
         setReady(true);
-        return;
-      }
-      router.replace("/login");
-      return;
-    }
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" || (event === "INITIAL_SESSION" && !session)) {
-        router.replace("/login");
-        return;
-      }
-      if (session) {
-        setEmail(session.user.email ?? null);
-        setReady(true);
-      }
-    });
-
-    return () => sub.subscription.unsubscribe();
+      })
+      .catch(() => {
+        if (!cancelled) router.replace("/login");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   async function handleSignOut() {
-    clearDevEmail();
-    const supabase = getSupabase();
-    await supabase?.auth.signOut();
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore — we redirect regardless
+    }
     router.replace("/login");
   }
 

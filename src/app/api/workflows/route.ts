@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getAuth } from "@/lib/auth";
 import { extractWorkflowJsonsFromContent } from "@/lib/extractWorkflow";
+import { col, type ConversationDoc, type MessageDoc } from "@/lib/mongo";
 
 type WorkflowItem = {
   id: string;
@@ -33,58 +34,50 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const { data: conversations, error: convoError } = await auth.db
-    .from("conversations")
-    .select("id, title")
-    .eq("user_id", auth.userId)
-    .order("updated_at", { ascending: false });
+  try {
+    const conversationList = await (await col<ConversationDoc>("conversations"))
+      .find({ userId: auth.userId })
+      .sort({ updatedAt: -1 })
+      .toArray();
 
-  if (convoError) {
-    console.error("[workflows:GET conversations]", convoError);
-    return NextResponse.json({ error: "Could not load workflows." }, { status: 500 });
-  }
+    if (conversationList.length === 0) {
+      return NextResponse.json({ workflows: [] satisfies WorkflowItem[] });
+    }
 
-  const conversationList = conversations ?? [];
-  if (conversationList.length === 0) {
-    return NextResponse.json({ workflows: [] satisfies WorkflowItem[] });
-  }
+    const titleByConversation = new Map(
+      conversationList.map((c) => [c._id, c.title] as const),
+    );
 
-  const titleByConversation = new Map(
-    conversationList.map((c) => [c.id, c.title] as const),
-  );
+    const messages = await (await col<MessageDoc>("messages"))
+      .find({
+        userId: auth.userId,
+        role: "assistant",
+        conversationId: { $in: conversationList.map((c) => c._id) },
+      })
+      .sort({ createdAt: -1 })
+      .toArray();
 
-  const { data: messages, error: msgError } = await auth.db
-    .from("messages")
-    .select("id, conversation_id, role, content, created_at")
-    .eq("role", "assistant")
-    .in(
-      "conversation_id",
-      conversationList.map((c) => c.id),
-    )
-    .order("created_at", { ascending: false });
+    const workflows: WorkflowItem[] = [];
+    for (const message of messages) {
+      const conversationTitle =
+        titleByConversation.get(message.conversationId) ?? "Workflow";
+      const workflowJsons = extractWorkflowJsonsFromContent(message.content);
+      if (workflowJsons.length === 0) continue;
 
-  if (msgError) {
-    console.error("[workflows:GET messages]", msgError);
-    return NextResponse.json({ error: "Could not load workflows." }, { status: 500 });
-  }
-
-  const workflows: WorkflowItem[] = [];
-  for (const message of messages ?? []) {
-    const conversationTitle =
-      titleByConversation.get(message.conversation_id) ?? "Workflow";
-    const workflowJsons = extractWorkflowJsonsFromContent(message.content);
-    if (workflowJsons.length === 0) continue;
-
-    workflowJsons.forEach((workflowJson, index) => {
-      workflows.push({
-        id: `${message.id}:${index}`,
-        conversationId: message.conversation_id,
-        title: workflowTitle(workflowJson, conversationTitle),
-        conversationTitle,
-        created_at: message.created_at,
+      workflowJsons.forEach((workflowJson, index) => {
+        workflows.push({
+          id: `${message._id}:${index}`,
+          conversationId: message.conversationId,
+          title: workflowTitle(workflowJson, conversationTitle),
+          conversationTitle,
+          created_at: message.createdAt.toISOString(),
+        });
       });
-    });
-  }
+    }
 
-  return NextResponse.json({ workflows });
+    return NextResponse.json({ workflows });
+  } catch (err) {
+    console.error("[workflows:GET]", err);
+    return NextResponse.json({ error: "Could not load workflows." }, { status: 500 });
+  }
 }

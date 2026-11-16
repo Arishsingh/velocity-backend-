@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getAuth } from "@/lib/auth";
+import { col, type ConversationDoc, type MessageDoc } from "@/lib/mongo";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -13,37 +14,35 @@ export async function GET(req: Request, { params }: Ctx) {
 
   const { id } = await params;
 
-  // RLS scopes this to the caller; an unknown/foreign id returns no rows.
-  const { data: convo, error: convoError } = await auth.db
-    .from("conversations")
-    .select("id, title")
-    .eq("id", id)
-    .eq("user_id", auth.userId)
-    .maybeSingle();
+  try {
+    const convo = await (await col<ConversationDoc>("conversations")).findOne({
+      _id: id,
+      userId: auth.userId,
+    });
+    if (!convo) {
+      return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+    }
 
-  if (convoError) {
-    console.error("[conversations/[id]:GET]", convoError);
+    const messages = await (await col<MessageDoc>("messages"))
+      .find({ conversationId: id, userId: auth.userId })
+      .sort({ createdAt: 1 })
+      .toArray();
+
+    return NextResponse.json({
+      conversation: { id: convo._id, title: convo.title },
+      messages: messages.map((m) => ({
+        role: m.role,
+        content: m.content,
+        created_at: m.createdAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    console.error("[conversations/[id]:GET]", err);
     return NextResponse.json({ error: "Could not load conversation." }, { status: 500 });
   }
-  if (!convo) {
-    return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
-  }
-
-  const { data: messages, error: msgError } = await auth.db
-    .from("messages")
-    .select("role, content, created_at")
-    .eq("conversation_id", id)
-    .order("created_at", { ascending: true });
-
-  if (msgError) {
-    console.error("[conversations/[id]:GET messages]", msgError);
-    return NextResponse.json({ error: "Could not load messages." }, { status: 500 });
-  }
-
-  return NextResponse.json({ conversation: convo, messages: messages ?? [] });
 }
 
-// DELETE /api/conversations/[id] — remove the conversation (messages cascade).
+// DELETE /api/conversations/[id] — remove the conversation and its messages.
 export async function DELETE(req: Request, { params }: Ctx) {
   const auth = await getAuth(req);
   if (!auth) {
@@ -52,15 +51,20 @@ export async function DELETE(req: Request, { params }: Ctx) {
 
   const { id } = await params;
 
-  const { error } = await auth.db
-    .from("conversations")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", auth.userId);
-  if (error) {
-    console.error("[conversations/[id]:DELETE]", error);
+  try {
+    const res = await (await col<ConversationDoc>("conversations")).deleteOne({
+      _id: id,
+      userId: auth.userId,
+    });
+    if (res.deletedCount) {
+      await (await col<MessageDoc>("messages")).deleteMany({
+        conversationId: id,
+        userId: auth.userId,
+      });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("[conversations/[id]:DELETE]", err);
     return NextResponse.json({ error: "Could not delete conversation." }, { status: 500 });
   }
-
-  return NextResponse.json({ ok: true });
 }

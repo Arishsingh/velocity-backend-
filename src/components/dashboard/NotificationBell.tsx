@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, MessageSquare } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
 
 type Workflow = {
   id: string;
@@ -21,15 +20,9 @@ const WORKFLOWS_UPDATED_EVENT = "velocity:workflows-updated";
 // When the bell was last opened — workflows created after this are "unread".
 const SEEN_KEY = "velocity_notifications_seen_at";
 
-// Attaches the Supabase access token so workflow APIs can identify the user.
 async function authFetch(path: string): Promise<Response> {
-  const supabase = getSupabase();
-  const token = supabase
-    ? (await supabase.auth.getSession()).data.session?.access_token
-    : undefined;
-  const headers = new Headers();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(path, { headers });
+  // The session is an httpOnly cookie, sent automatically on same-origin requests.
+  return fetch(path, { credentials: "same-origin" });
 }
 
 // Returns the user's workflows, or null on failure (so callers can keep the

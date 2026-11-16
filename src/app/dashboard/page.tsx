@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
 
 type WorkflowItem = {
   id: string;
@@ -73,13 +72,8 @@ const QUICK_ACTIONS: Array<{
 ];
 
 async function authFetch(path: string): Promise<Response> {
-  const supabase = getSupabase();
-  const token = supabase
-    ? (await supabase.auth.getSession()).data.session?.access_token
-    : undefined;
-  const headers = new Headers();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(path, { headers });
+  // The session is an httpOnly cookie, sent automatically on same-origin requests.
+  return fetch(path, { credentials: "same-origin" });
 }
 
 function timeAgo(iso: string, now: number): string {

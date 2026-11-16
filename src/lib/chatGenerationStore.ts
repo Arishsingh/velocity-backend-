@@ -11,7 +11,6 @@
 
 import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
 import { getAnthropicKey } from "@/lib/aiKey";
-import { getSupabase } from "@/lib/supabase";
 
 export type Msg = { role: "user" | "assistant"; content: string; kind?: "file" };
 
@@ -36,17 +35,13 @@ function saveMsgCache(id: string, msgs: Msg[]) {
 }
 
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
-  const supabase = getSupabase();
-  const token = supabase
-    ? (await supabase.auth.getSession()).data.session?.access_token
-    : undefined;
+  // The session is an httpOnly cookie, sent automatically on same-origin requests.
   const headers = new Headers(init?.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init?.body) headers.set("Content-Type", "application/json");
   // BYOK: route AI calls through the user's own Anthropic key when they set one.
   const anthropicKey = getAnthropicKey();
   if (anthropicKey) headers.set("x-anthropic-key", anthropicKey);
-  return fetch(path, { ...init, headers });
+  return fetch(path, { ...init, headers, credentials: "same-origin" });
 }
 
 // Conversations with an in-flight reply.

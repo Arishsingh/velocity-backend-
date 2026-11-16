@@ -6,10 +6,8 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
-import { setDevEmail } from "@/lib/devAuth";
 
-type Status = "idle" | "loading" | "sent" | "error";
+type Status = "idle" | "loading" | "error";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 const FULL = "Velocity";
@@ -47,14 +45,15 @@ export default function LoginPage() {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState("");
   const [emailInput, setEmailInput] = useState("");
+  const [password, setPassword] = useState("");
 
-  // Already signed in (e.g. returning with a stored session) — skip the form.
+  // Already signed in (valid session cookie) — skip the form.
   useEffect(() => {
-    const supabase = getSupabase();
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) router.replace("/dashboard");
-    });
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then((res) => {
+        if (res.ok) router.replace("/dashboard");
+      })
+      .catch(() => {});
   }, [router]);
 
   function fail(msg: string) {
@@ -62,38 +61,28 @@ export default function LoginPage() {
     setMessage(msg);
   }
 
-  // Email-only sign-in: Supabase emails a magic link (creating the account on
-  // first use). Clicking it lands on /dashboard, where supabase-js picks the
-  // session up from the URL.
+  // Email + password: signs in, or creates the account on first use.
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === "loading") return;
 
     const email = emailInput.trim();
     if (!email || !email.includes("@")) return fail("Enter a valid email to continue.");
-
-    const supabase = getSupabase();
-    if (!supabase) {
-      // Supabase not configured — local-only dev session (src/lib/devAuth.ts).
-      setDevEmail(email);
-      router.push("/dashboard");
-      return;
-    }
+    if (password.length < 8) return fail("Password must be at least 8 characters.");
 
     setStatus("loading");
     setMessage("");
 
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: `${window.location.origin}/dashboard`,
-        },
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ email, password }),
       });
-      if (error) return fail(error.message);
-      setStatus("sent");
-      setMessage(`Check ${email} — we sent you a sign-in link.`);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return fail(json.error ?? "Could not sign in.");
+      router.push("/dashboard");
     } catch {
       fail("Network error. Please try again.");
     }
@@ -168,16 +157,31 @@ export default function LoginPage() {
                     className="h-12 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
                   />
                 </div>
+                <div className="flex flex-col gap-1.5 text-left">
+                  <label
+                    htmlFor="password"
+                    className="text-xs font-medium text-muted-foreground font-body"
+                  >
+                    Password
+                  </label>
+                  <input
+                    id="password"
+                    type="password"
+                    placeholder="At least 8 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    required
+                    minLength={8}
+                    className="h-12 rounded-full border border-border bg-card px-5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-ring font-body"
+                  />
+                </div>
                 <button
                   type="submit"
                   disabled={status === "loading"}
                   className="mt-2 h-12 rounded-full bg-foreground px-6 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-60 font-body"
                 >
-                  {status === "loading"
-                    ? "Sending…"
-                    : status === "sent"
-                      ? "Resend link"
-                      : "Continue"}
+                  {status === "loading" ? "Signing in…" : "Continue"}
                 </button>
               </form>
 

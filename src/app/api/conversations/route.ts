@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 
 import { getAuth } from "@/lib/auth";
+import { col, ensureIndexes, type ConversationDoc } from "@/lib/mongo";
 
 // GET /api/conversations — list the user's conversations, newest first.
 export async function GET(req: Request) {
@@ -9,18 +11,25 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  const { data, error } = await auth.db
-    .from("conversations")
-    .select("id, title, created_at, updated_at")
-    .eq("user_id", auth.userId)
-    .order("updated_at", { ascending: false });
+  try {
+    await ensureIndexes();
+    const rows = await (await col<ConversationDoc>("conversations"))
+      .find({ userId: auth.userId })
+      .sort({ updatedAt: -1 })
+      .toArray();
 
-  if (error) {
-    console.error("[conversations:GET]", error);
+    return NextResponse.json({
+      conversations: rows.map((c) => ({
+        id: c._id,
+        title: c.title,
+        created_at: c.createdAt.toISOString(),
+        updated_at: c.updatedAt.toISOString(),
+      })),
+    });
+  } catch (err) {
+    console.error("[conversations:GET]", err);
     return NextResponse.json({ error: "Could not load conversations." }, { status: 500 });
   }
-
-  return NextResponse.json({ conversations: data ?? [] });
 }
 
 // POST /api/conversations — create a conversation; body { title? }.
@@ -40,16 +49,29 @@ export async function POST(req: Request) {
     // no/invalid body — keep the default title
   }
 
-  const { data, error } = await auth.db
-    .from("conversations")
-    .insert({ user_id: auth.userId, title })
-    .select("id, title, updated_at")
-    .single();
-
-  if (error || !data) {
-    console.error("[conversations:POST]", error);
+  try {
+    await ensureIndexes();
+    const now = new Date();
+    const doc: ConversationDoc = {
+      _id: randomUUID(),
+      userId: auth.userId,
+      title,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await (await col<ConversationDoc>("conversations")).insertOne(doc);
+    return NextResponse.json(
+      {
+        conversation: {
+          id: doc._id,
+          title: doc.title,
+          updated_at: now.toISOString(),
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("[conversations:POST]", err);
     return NextResponse.json({ error: "Could not create conversation." }, { status: 500 });
   }
-
-  return NextResponse.json({ conversation: data }, { status: 201 });
 }

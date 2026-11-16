@@ -34,18 +34,11 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
 import { extractWorkflowJson } from "@/lib/extractWorkflow";
 
-// Attaches the Supabase access token so /api/conversations can identify the user.
 async function authFetch(path: string): Promise<Response> {
-  const supabase = getSupabase();
-  const token = supabase
-    ? (await supabase.auth.getSession()).data.session?.access_token
-    : undefined;
-  const headers = new Headers();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(path, { headers });
+  // The session is an httpOnly cookie, sent automatically on same-origin requests.
+  return fetch(path, { credentials: "same-origin" });
 }
 
 type N8nNode = {

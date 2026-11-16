@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import { getSupabase } from "@/lib/supabase";
 import {
   getGenerationServerVersion,
   getGenerationVersion,
@@ -175,25 +174,11 @@ function saveMsgCache(id: string, msgs: Msg[]) {
   }
 }
 
-// Attaches the Supabase access token so the API routes can identify the user.
-// getSession() can throw "Failed to fetch" if a background token refresh races a
-// network blip — don't let that abort the whole request (it would surface as a
-// misleading "network error"); fall back to sending without a token so the route
-// returns a clear 401 instead.
+// The session is an httpOnly cookie, sent automatically on same-origin requests.
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
-  const supabase = getSupabase();
-  let token: string | undefined;
-  if (supabase) {
-    try {
-      token = (await supabase.auth.getSession()).data.session?.access_token;
-    } catch {
-      token = undefined;
-    }
-  }
   const headers = new Headers(init?.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init?.body) headers.set("Content-Type", "application/json");
-  return fetch(path, { ...init, headers });
+  return fetch(path, { ...init, headers, credentials: "same-origin" });
 }
 
 type Segment =

@@ -8,7 +8,10 @@ import {
   recordGeminiWorkflow,
 } from "@/lib/geminiQuota";
 import { extractWorkflowJsonFromContent } from "@/lib/extractWorkflow";
+import { randomUUID } from "crypto";
+
 import { getAuth } from "@/lib/auth";
+import { col, type ConversationDoc, type MessageDoc } from "@/lib/mongo";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { CHAT_SYSTEM } from "@/lib/n8nPrompt";
 import {
@@ -75,33 +78,32 @@ export async function POST(req: Request) {
     }
   }
 
-  // Ownership check (RLS-scoped): unknown/foreign conversation → not found.
-  const { data: convo, error: convoError } = await auth.db
-    .from("conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("user_id", auth.userId)
-    .maybeSingle();
-
-  if (convoError) {
-    console.error("[chat: ownership]", convoError);
+  // Ownership check: unknown/foreign conversation → not found.
+  let convos, msgs;
+  try {
+    convos = await col<ConversationDoc>("conversations");
+    msgs = await col<MessageDoc>("messages");
+    const convo = await convos.findOne({ _id: conversationId, userId: auth.userId });
+    if (!convo) {
+      return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+    }
+  } catch (err) {
+    console.error("[chat: ownership]", err);
     return NextResponse.json({ error: "Could not load conversation." }, { status: 500 });
   }
-  if (!convo) {
-    return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
-  }
 
-  // Prior history: Redis cache, falling back to Postgres (and repriming).
+  // Prior history: Redis cache, falling back to MongoDB (and repriming).
   // Fetch the most recent MAX_TURNS, then restore chronological order.
   let history = await getCachedTurns(conversationId);
   if (history === null) {
-    const { data: rows } = await auth.db
-      .from("messages")
-      .select("role, content")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: false })
-      .limit(MAX_TURNS);
-    history = ((rows ?? []) as Turn[]).reverse();
+    const rows = await msgs
+      .find({ conversationId, userId: auth.userId })
+      .sort({ createdAt: -1 })
+      .limit(MAX_TURNS)
+      .toArray();
+    history = rows
+      .map((r) => ({ role: r.role, content: r.content }) as Turn)
+      .reverse();
     await primeCache(conversationId, history);
   }
 
@@ -131,28 +133,38 @@ export async function POST(req: Request) {
   const assistantTurn: Turn = { role: "assistant", content: reply };
 
   // Persist both turns (source of truth) before updating the cache.
-  const { error: insertError } = await auth.db.from("messages").insert([
-    { conversation_id: conversationId, role: "user", content: userTurn.content },
-    {
-      conversation_id: conversationId,
-      role: "assistant",
-      content: assistantTurn.content,
-    },
-  ]);
-
-  if (insertError) {
+  try {
+    const now = Date.now();
+    await msgs.insertMany([
+      {
+        _id: randomUUID(),
+        conversationId,
+        userId: auth.userId,
+        role: "user",
+        content: userTurn.content,
+        createdAt: new Date(now),
+      },
+      {
+        _id: randomUUID(),
+        conversationId,
+        userId: auth.userId,
+        role: "assistant",
+        content: assistantTurn.content,
+        createdAt: new Date(now + 1),
+      },
+    ]);
+    await convos.updateOne(
+      { _id: conversationId, userId: auth.userId },
+      { $set: { updatedAt: new Date() } }
+    );
+  } catch (err) {
     // The reply was generated; surface it but report the persistence failure.
-    console.error("[chat: insert]", insertError);
+    console.error("[chat: insert]", err);
     return NextResponse.json(
       { error: "Could not save the conversation." },
       { status: 500 }
     );
   }
-
-  await auth.db
-    .from("conversations")
-    .update({ updated_at: new Date().toISOString() })
-    .eq("id", conversationId);
 
   await appendTurns(conversationId, [userTurn, assistantTurn]);
 
